@@ -1,4 +1,5 @@
-import puppeteer, { ElementHandle } from 'puppeteer';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 import z from 'zod';
 import {
   FileData,
@@ -8,6 +9,10 @@ import {
 } from '../../../../lib';
 
 const SOURCE_URL = 'https://www.smmt.co.uk/vehicle-data/car-registrations/';
+const REQUEST_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+};
 
 interface IRawRegistration {
   model: string;
@@ -37,52 +42,35 @@ class Extractor extends MonthExtractor {
   async download(dateId: MonthDateId): Promise<Buffer | null> {
     const { year, month } = dateId;
 
-    // Inicia el navegador
-    const browser = await puppeteer.launch({
-      headless: false,
-      args: ['--no-sandbox', '--disable-setuid-sandbox'], // Argumentos para evitar problemas de permisos
+    const { data: html } = await axios.get(SOURCE_URL, {
+      headers: REQUEST_HEADERS,
     });
-
-    // Abre una nueva pestaña
-    const page = await browser.newPage();
-
-    // Navega a la página deseada
-    await page.goto(SOURCE_URL, { waitUntil: 'networkidle2' });
-
-    // Espero a que se pinten los tabs que me interesan
-    // así valido q la pagina q se cargó correctamente
-    await page.waitForSelector('.buttons-container .tab-btn');
+    const $ = cheerio.load(html);
 
     // Ubico el data tab id de los top models
-    const topModelsTabId = await page.$eval(
-      '.buttons-container .tab-btn[data-tab-slug="top-models"]',
-      (el) => el.getAttribute('data-tab-id')
-    );
+    const topModelsTabId = $(
+      '.buttons-container .tab-btn[data-tab-slug="top-models"]'
+    ).attr('data-tab-id');
     if (!topModelsTabId) {
       throw new Error('The top models tab id was not found');
     }
 
     // Ubico el container del tab de los top models
-    const topModelsContainer = await page.$(
+    const topModelsContainer = $(
       `.tabs-container .tab-container[data-tab-id="${topModelsTabId}"]`
     );
-    if (!topModelsContainer) {
+    if (topModelsContainer.length === 0) {
       throw new Error('The top models container was not found');
     }
 
     // Obtengo las dos tablas que contiene el container
-    const tables = await topModelsContainer.$$('table');
+    const tables = topModelsContainer.find('table');
     if (tables.length !== 2) {
       throw new Error('The number of tables is not 2');
     }
 
-    // Valido que la primera tabla el primer row la segunda columna tenga el texto del mes esperado
-    const monthText = await tables[0].evaluate((el) =>
-      el
-        .querySelector('tbody tr:nth-child(1) th:nth-child(2)')
-        ?.textContent?.toUpperCase()
-    );
-    const MONTH_MAP = {
+    // Valido que el mes y el año publicados en la página coincidan con dateId
+    const MONTH_MAP: Record<number, string> = {
       1: 'JANUARY',
       2: 'FEBRUARY',
       3: 'MARCH',
@@ -96,24 +84,42 @@ class Extractor extends MonthExtractor {
       11: 'NOVEMBER',
       12: 'DECEMBER',
     };
-    if (monthText !== MONTH_MAP[month]) {
-      // Si el texto no es el esperado informo que no hay datos
+    const expectedMonth = MONTH_MAP[month];
+
+    const monthText = $(tables[0])
+      .find('tbody tr:nth-child(1) th:nth-child(2)')
+      .text()
+      .trim()
+      .toUpperCase();
+    if (monthText !== expectedMonth) {
       return null;
     }
 
+    const fileNameText = $('.copy.file-name').text().trim().toUpperCase();
+    const dateMatch = fileNameText.match(
+      /\b(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)\s+(\d{4})\b/
+    );
+    if (dateMatch) {
+      const pageMonth = dateMatch[1];
+      const pageYear = parseInt(dateMatch[2], 10);
+      if (pageMonth !== expectedMonth || pageYear !== year) {
+        return null;
+      }
+    }
+
     // Ambas tablas tienen la misma estructura
-    // por lo que puedo usar la misma función para extraer los datos
-    const getDataFromTable = async (table: ElementHandle<HTMLTableElement>) => {
-      // Extraigo los datos de la tabla
-      const rows = await table.$$('tbody tr');
+    const getDataFromTable = (table: typeof tables) => {
+      const rows = table.find('tbody tr').toArray();
       // Elimino la primera row que es el header
       rows.shift();
       const data: IRawRegistration[] = [];
       for (const row of rows) {
-        const cells = await row.$$('td');
-        const model = await cells[1].evaluate((el) => el.innerText);
-        const registrations = await cells[2].evaluate((el) => el.innerText);
-
+        const cells = $(row).find('td');
+        if (cells.length < 3) {
+          continue;
+        }
+        const model = $(cells[1]).text().trim();
+        const registrations = $(cells[2]).text().trim();
         data.push({
           model,
           registrations,
@@ -122,23 +128,14 @@ class Extractor extends MonthExtractor {
       return data;
     };
 
-    // Obtengo los datos
-    const topMonthlyModels: IRawRegistration[] = await getDataFromTable(
-      tables[0]
-    );
-    const topYearlyModels: IRawRegistration[] = await getDataFromTable(
-      tables[1]
-    );
+    const topMonthlyModels = getDataFromTable(tables.eq(0));
+    const topYearlyModels = getDataFromTable(tables.eq(1));
 
     const data: IData = {
       top_montly_models: topMonthlyModels,
       top_yearly_models: topYearlyModels,
     };
 
-    // Cierro el navegador
-    await browser.close();
-
-    // Retorno el buffer con los datos
     return Buffer.from(JSON.stringify(data, null, 2));
   }
 
