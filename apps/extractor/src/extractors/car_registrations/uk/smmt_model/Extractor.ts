@@ -99,12 +99,13 @@ class Extractor extends MonthExtractor {
     const dateMatch = fileNameText.match(
       /\b(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)\s+(\d{4})\b/
     );
-    if (dateMatch) {
-      const pageMonth = dateMatch[1];
-      const pageYear = parseInt(dateMatch[2], 10);
-      if (pageMonth !== expectedMonth || pageYear !== year) {
-        return null;
-      }
+    if (!dateMatch) {
+      throw new Error('Published month and year not found on page');
+    }
+    const pageMonth = dateMatch[1];
+    const pageYear = parseInt(dateMatch[2], 10);
+    if (pageMonth !== expectedMonth || pageYear !== year) {
+      return null;
     }
 
     // Ambas tablas tienen la misma estructura
