@@ -15,6 +15,10 @@ const REQUEST_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
 };
+const BRAND_ALIASES: Record<string, string> = {
+  PORSHCE: 'PORSCHE',
+  MERCEDES: 'MERCEDES-BENZ',
+};
 
 class Extractor extends MonthExtractor {
   constructor() {
@@ -129,7 +133,11 @@ class Extractor extends MonthExtractor {
       .object({
         year: z.number(),
         month: z.number(),
-        brand: z.string().trim().toUpperCase(),
+        brand: z
+          .string()
+          .trim()
+          .toUpperCase()
+          .transform((brand) => BRAND_ALIASES[brand] ?? brand),
         registrations: z.number().int(),
         market_share: z.number(),
       })
