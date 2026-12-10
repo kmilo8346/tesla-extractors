@@ -1,6 +1,5 @@
-import axios from 'axios';
 import PDFParser, { Output, Text } from 'pdf2json';
-import puppeteer, { Browser } from 'puppeteer';
+import puppeteer, { Browser, Page } from 'puppeteer';
 import z from 'zod';
 import {
   FileData,
@@ -9,8 +8,9 @@ import {
   MonthExtractor,
 } from '../../../../lib';
 
-const SOURCE_URL = 'https://www.acea.auto/nav/?vehicle=passenger-cars';
-const MONTH_MAP = {
+const SOURCE_URL =
+  'https://www.acea.auto/nav/?content=passenger-car-registrations';
+const MONTH_MAP: Record<number, string> = {
   1: 'JANUARY',
   2: 'FEBRUARY',
   3: 'MARCH',
@@ -24,6 +24,46 @@ const MONTH_MAP = {
   11: 'NOVEMBER',
   12: 'DECEMBER',
 };
+const MONTH_NAME_TO_NUMBER: Record<string, number> = Object.fromEntries(
+  Object.entries(MONTH_MAP).map(([num, name]) => [name, Number(num)])
+);
+const MAX_NAV_ATTEMPTS = 8;
+const NAV_TIMEOUT_MS = 60000;
+const MAX_PAGES = 20;
+
+function parsePublishedMonthYear(
+  text: string
+): { year: number; month: number } | null {
+  const match = text.trim().toUpperCase().match(/([A-Z]+)\s+(\d{4})$/);
+  if (!match) return null;
+  const month = MONTH_NAME_TO_NUMBER[match[1]];
+  if (!month) return null;
+  return { year: Number(match[2]), month };
+}
+
+async function gotoWithRetry(
+  page: Page,
+  url: string,
+  selector: string
+): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_NAV_ATTEMPTS; attempt++) {
+    try {
+      const response = await page.goto(url, {
+        waitUntil: 'domcontentloaded',
+        timeout: NAV_TIMEOUT_MS,
+      });
+      if (response && response.status() >= 500) {
+        throw new Error(`HTTP ${response.status()}`);
+      }
+      await page.waitForSelector(selector, { timeout: NAV_TIMEOUT_MS });
+      return;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
 
 class Extractor extends MonthExtractor {
   constructor() {
@@ -37,79 +77,129 @@ class Extractor extends MonthExtractor {
   async download(dateId: MonthDateId): Promise<Buffer | null> {
     const { year, month } = dateId;
 
-    // Inicia el navegador
     const browser: Browser = await puppeteer.launch({
-      headless: true, // Cambia a true si no necesitas ver la interacción
-      args: ['--no-sandbox', '--disable-setuid-sandbox'], // Argumentos para evitar problemas de permisos
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
 
-    // Abre una nueva pestaña
-    const page = await browser.newPage();
+    try {
+      const page = await browser.newPage();
 
-    // Navega a la página deseada
-    await page.goto(SOURCE_URL, { waitUntil: 'networkidle2' });
+      // Infiero la fecha de publicación esperada (1 mes después)
+      const expectedPublishedDate = new Date(year, month);
+      const expectedPublishedYear = expectedPublishedDate.getFullYear();
+      const expectedPublishedMonth = expectedPublishedDate.getMonth() + 1;
+      const expectedPublishedText = `${MONTH_MAP[expectedPublishedMonth]} ${expectedPublishedYear}`;
+      const expectedIndex =
+        expectedPublishedYear * 12 + expectedPublishedMonth;
 
-    // Espero a que se pinten los artículos
-    await page.waitForSelector('.post', { timeout: 10000 });
+      let articleUrl: string | null = null;
+      for (let pageNum = 1; pageNum <= MAX_PAGES; pageNum++) {
+        const listUrl =
+          pageNum === 1 ? SOURCE_URL : `${SOURCE_URL}&pageNumber=${pageNum}`;
+        await gotoWithRetry(page, listUrl, '.post');
 
-    // Obtengo los artículos
-    const articles = await page.$$('.post');
-
-    // Infiero la fecha de publicación esperada
-    const expectedPublishedDate = new Date(year, month); // 1 mes después
-    const expectedPublishedYear = expectedPublishedDate.getFullYear();
-    const expectedPublishedMonth = expectedPublishedDate.getMonth() + 1;
-    const expectedPublishedText = `${MONTH_MAP[expectedPublishedMonth]} ${expectedPublishedYear}`;
-
-    // Encuentro la url del artículo
-    let articleUrl: string = null;
-    for (const article of articles) {
-      const link = await article.$('.excerpt h2 a');
-      const title = await link.evaluate((el) =>
-        el.textContent.trim().toUpperCase()
-      );
-
-      // Identifico que es articulo de car registrations
-      if (title.startsWith('NEW CAR REGISTRATIONS:')) {
-        // Identifico que sea la fecha esperada
-        const textContainer = await article.$('.terms');
-        const publishedDateText = await textContainer.evaluate((el) =>
-          el.textContent.trim().toUpperCase()
+        const posts = await page.$$eval('.post', (els) =>
+          els.map((el) => {
+            const link = el.querySelector('.excerpt h2 a') as HTMLAnchorElement | null;
+            const terms = el.querySelector('.terms');
+            return {
+              title: (link?.textContent || '').trim().toUpperCase(),
+              href: link?.href || '',
+              publishedDateText: (terms?.textContent || '').trim().toUpperCase(),
+            };
+          })
         );
-        if (publishedDateText.endsWith(expectedPublishedText)) {
-          articleUrl = await link.evaluate((el) => el.href);
-          break;
+
+        for (const post of posts) {
+          if (
+            (post.title.startsWith('NEW CAR REGISTRATIONS:') ||
+              post.title.startsWith('PASSENGER CAR REGISTRATIONS:')) &&
+            post.publishedDateText.endsWith(expectedPublishedText)
+          ) {
+            articleUrl = post.href;
+            break;
+          }
+        }
+
+        if (articleUrl) break;
+
+        if (posts.length === 0) return null;
+
+        const firstParsed = parsePublishedMonthYear(
+          posts[0].publishedDateText
+        );
+        if (
+          pageNum === 1 &&
+          firstParsed &&
+          firstParsed.year * 12 + firstParsed.month < expectedIndex
+        ) {
+          return null;
+        }
+
+        const lastParsed = parsePublishedMonthYear(
+          posts[posts.length - 1].publishedDateText
+        );
+        if (
+          lastParsed &&
+          lastParsed.year * 12 + lastParsed.month < expectedIndex
+        ) {
+          return null;
+        }
+
+        const hasNextPage = await page.$(
+          `.acea-page-link[data-page="${pageNum + 1}"]`
+        );
+        if (!hasNextPage) return null;
+      }
+
+      if (!articleUrl) {
+        return null;
+      }
+
+      await gotoWithRetry(page, articleUrl, '.download-buttons a');
+
+      const links = await page.$$('.download-buttons a');
+      if (links.length !== 1) {
+        throw new Error('Unexpected number of links');
+      }
+      const downloadUrl = await links[0].evaluate((el) => el.href);
+
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= MAX_NAV_ATTEMPTS; attempt++) {
+        try {
+          const base64 = await page.evaluate((url: string) => {
+            return fetch(url)
+              .then((res) => {
+                if (!res.ok) {
+                  throw new Error(`HTTP ${res.status}`);
+                }
+                return res.arrayBuffer();
+              })
+              .then((buf) => {
+                const bytes = new Uint8Array(buf);
+                let binary = '';
+                for (let i = 0; i < bytes.length; i++) {
+                  binary += String.fromCharCode(bytes[i]);
+                }
+                return btoa(binary);
+              });
+          }, downloadUrl);
+
+          const buffer = Buffer.from(base64, 'base64');
+          if (buffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+            return buffer;
+          }
+          throw new Error('Downloaded file is not a valid PDF');
+        } catch (err) {
+          lastError = err;
+          await gotoWithRetry(page, articleUrl, '.download-buttons a');
         }
       }
+      throw lastError;
+    } finally {
+      await browser.close();
     }
-
-    // Informo si no se encontró el artículo
-    if (!articleUrl) {
-      return null;
-    }
-
-    // Navego a la url del artículo
-    await page.goto(articleUrl, { waitUntil: 'networkidle2' });
-
-    // Espero a que se pinte el boton de descarga del pdf
-    await page.waitForSelector('.download-buttons a', { timeout: 10000 });
-
-    // Encuento la url de descarg
-    const links = await page.$$('.download-buttons a');
-    if (links.length !== 1) {
-      throw new Error('Unexpected number of links');
-    }
-    const donwloadUrl = await links[0].evaluate((el) => el.href);
-
-    // Cierro el navegador
-    await browser.close();
-
-    // Descargo el archivo
-    const fileContent = await axios.get(donwloadUrl, {
-      responseType: 'arraybuffer',
-    });
-
-    return fileContent.data;
   }
 
   async transform(
@@ -139,10 +229,20 @@ class Extractor extends MonthExtractor {
     // Armo la tabla usando las coordenadas
     // Para crear un row necesito dejar en un arreglo
     // los que tenga la y igual o muy cercana
-    const TOLERANCE = 0.11;
+    const TOLERANCE = 0.18;
     const rows: Text[][] = [];
     for (let i = 0; i < tablePage.Texts.length; i++) {
       const text = tablePage.Texts[i];
+      const raw = decodeURIComponent(text.R[0].T).trim();
+
+      if (!raw) {
+        continue;
+      }
+
+      // Ignorar superíndices de notas al pie junto al nombre de la marca
+      if (text.x < 10 && /^\d+$/.test(raw)) {
+        continue;
+      }
 
       // Busco a que row pertenece
       // Si no hay ninguno, se crea un nuevo row
@@ -156,21 +256,51 @@ class Extractor extends MonthExtractor {
       }
     }
 
+    // Ordeno cada fila por coordenada x y uno fragmentos de números partidos por pdf2json
+    const normalizedRows: { brand: string; values: string[] }[] = [];
+    for (const row of rows) {
+      row.sort((a, b) => a.x - b.x);
+      const [brandEl, ...restEls] = row;
+      const brandRaw = decodeURIComponent(brandEl.R[0].T).trim();
+      const mergedValues: { text: string; x: number }[] = [];
+      for (const el of restEls) {
+        const token = decodeURIComponent(el.R[0].T).trim();
+        const prev = mergedValues[mergedValues.length - 1];
+        const shouldMerge =
+          prev !== undefined &&
+          /^\d/.test(token) &&
+          (prev.text === '-' ||
+            prev.text === '+' ||
+            prev.text.endsWith('.') ||
+            /,\d{1,2}$/.test(prev.text) ||
+            el.x - prev.x < 0.8);
+        if (shouldMerge) {
+          prev.text += token;
+        } else {
+          mergedValues.push({ text: token, x: el.x });
+        }
+      }
+      normalizedRows.push({
+        brand: brandRaw,
+        values: mergedValues.map((v) => v.text),
+      });
+    }
+
     // Filtro los rows validos
     // Un row es valido si el primer elemento empieza
-    // con texto y los demas elementos son 10 numeros
-    const validRows = rows.filter((row) => {
-      const [brandRaw, ...values] = row;
-      const brand = decodeURIComponent(brandRaw.R[0].T).trim().toUpperCase();
+    // con texto y los demas elementos son 8 a 10 numeros
+    // (las columnas % Change pueden venir vacías cuando ambos meses son 0)
+    const validRows = normalizedRows.filter(({ brand: brandRaw, values }) => {
+      const brand = brandRaw.toUpperCase();
       if (/^[a-zA-Z]/.test(brand)) {
         const isValid = values.every((value) => {
-          const digits = decodeURIComponent(value.R[0].T.trim())
+          const digits = value
             // todas las comas, puntos, guiones y signos de suma
             // deben ser eliminados para validar que sea un numero
             .replace(/,|-|\+|\./g, '');
           return !Number.isNaN(parseInt(digits));
         });
-        if (isValid && values.length === 10) {
+        if (isValid && values.length >= 8 && values.length <= 10) {
           return true;
         }
       }
@@ -184,13 +314,13 @@ class Extractor extends MonthExtractor {
     let assignedFirst = false;
     for (let i = 0; i < validRows.length; i++) {
       const row = validRows[i];
-      const brand = decodeURIComponent(row[0].R[0].T).trim().toUpperCase();
+      const brand = row.brand.toUpperCase();
       if (brand === 'OTHERS') {
         if (!assignedFirst) {
           assignedFirst = true;
-          row[0].R[0].T = 'Volkswagen Group Others';
+          row.brand = 'Volkswagen Group Others';
         } else {
-          row[0].R[0].T = 'Stellantis Others';
+          row.brand = 'Stellantis Others';
         }
       }
     }
@@ -201,17 +331,17 @@ class Extractor extends MonthExtractor {
         year: z.number(),
         month: z.number(),
         brand: z.preprocess((val: string) => {
-          return decodeURIComponent(val)
+          return val
             .trim()
             .toUpperCase()
             .replace(/\s+/g, '_')
             .replace(/-/g, '_');
         }, z.string()),
         registrations: z.preprocess((val: string) => {
-          return parseInt(decodeURIComponent(val).trim().replace(/,/g, ''));
+          return parseInt(val.trim().replace(/,/g, ''));
         }, z.number().int()),
         market_share: z.preprocess((val: string) => {
-          return parseFloat(decodeURIComponent(val).trim());
+          return parseFloat(val.trim());
         }, z.number()),
       })
       .strict();
@@ -222,9 +352,9 @@ class Extractor extends MonthExtractor {
       const parsed = Schema.parse({
         year,
         month,
-        brand: row[0].R[0].T,
-        registrations: row[3].R[0].T,
-        market_share: row[1].R[0].T,
+        brand: row.brand,
+        registrations: row.values[2],
+        market_share: row.values[0],
       });
 
       registrations.push(parsed);
