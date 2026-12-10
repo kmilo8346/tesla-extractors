@@ -1,4 +1,5 @@
-import puppeteer, { ElementHandle } from 'puppeteer';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 import z from 'zod';
 import {
   FileData,
@@ -7,7 +8,25 @@ import {
   MonthExtractor,
 } from '../../../../lib';
 
-const SOURCE_URL = 'https://www.smmt.co.uk/vehicle-data/car-registrations/';
+const SOURCE_URL = 'https://www.smmt.co.uk/post_category/registrations/';
+const REQUEST_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+};
+const MONTH_MAP: Record<number, string> = {
+  1: 'JANUARY',
+  2: 'FEBRUARY',
+  3: 'MARCH',
+  4: 'APRIL',
+  5: 'MAY',
+  6: 'JUNE',
+  7: 'JULY',
+  8: 'AUGUST',
+  9: 'SEPTEMBER',
+  10: 'OCTOBER',
+  11: 'NOVEMBER',
+  12: 'DECEMBER',
+};
 
 interface IRawRegistration {
   model: string;
@@ -35,111 +54,170 @@ class Extractor extends MonthExtractor {
   }
 
   async download(dateId: MonthDateId): Promise<Buffer | null> {
-    const { year, month } = dateId;
-
-    // Inicia el navegador
-    const browser = await puppeteer.launch({
-      headless: false,
-      args: ['--no-sandbox', '--disable-setuid-sandbox'], // Argumentos para evitar problemas de permisos
-    });
-
-    // Abre una nueva pestaña
-    const page = await browser.newPage();
-
-    // Navega a la página deseada
-    await page.goto(SOURCE_URL, { waitUntil: 'networkidle2' });
-
-    // Espero a que se pinten los tabs que me interesan
-    // así valido q la pagina q se cargó correctamente
-    await page.waitForSelector('.buttons-container .tab-btn');
-
-    // Ubico el data tab id de los top models
-    const topModelsTabId = await page.$eval(
-      '.buttons-container .tab-btn[data-tab-slug="top-models"]',
-      (el) => el.getAttribute('data-tab-id')
-    );
-    if (!topModelsTabId) {
-      throw new Error('The top models tab id was not found');
-    }
-
-    // Ubico el container del tab de los top models
-    const topModelsContainer = await page.$(
-      `.tabs-container .tab-container[data-tab-id="${topModelsTabId}"]`
-    );
-    if (!topModelsContainer) {
-      throw new Error('The top models container was not found');
-    }
-
-    // Obtengo las dos tablas que contiene el container
-    const tables = await topModelsContainer.$$('table');
-    if (tables.length !== 2) {
-      throw new Error('The number of tables is not 2');
-    }
-
-    // Valido que la primera tabla el primer row la segunda columna tenga el texto del mes esperado
-    const monthText = await tables[0].evaluate((el) =>
-      el
-        .querySelector('tbody tr:nth-child(1) th:nth-child(2)')
-        ?.textContent?.toUpperCase()
-    );
-    const MONTH_MAP = {
-      1: 'JANUARY',
-      2: 'FEBRUARY',
-      3: 'MARCH',
-      4: 'APRIL',
-      5: 'MAY',
-      6: 'JUNE',
-      7: 'JULY',
-      8: 'AUGUST',
-      9: 'SEPTEMBER',
-      10: 'OCTOBER',
-      11: 'NOVEMBER',
-      12: 'DECEMBER',
-    };
-    if (monthText !== MONTH_MAP[month]) {
-      // Si el texto no es el esperado informo que no hay datos
+    const { month } = dateId;
+    const reportLink = await this.findReportLink(dateId);
+    if (!reportLink) {
       return null;
     }
 
-    // Ambas tablas tienen la misma estructura
-    // por lo que puedo usar la misma función para extraer los datos
-    const getDataFromTable = async (table: ElementHandle<HTMLTableElement>) => {
-      // Extraigo los datos de la tabla
-      const rows = await table.$$('tbody tr');
-      // Elimino la primera row que es el header
-      rows.shift();
+    const { data: html } = await axios.get(reportLink, {
+      headers: REQUEST_HEADERS,
+      timeout: 30000,
+    });
+    const $ = cheerio.load(html);
+
+    const expectedMonth = MONTH_MAP[month];
+    const monthRegex = new RegExp(`\\b${expectedMonth}\\b`);
+    const ytdRegex = /\b(YEAR[-\s]+TO[-\s]+DATE|YTD)\b/;
+
+    const tables = $('table');
+    let monthlyTable: typeof tables | null = null;
+    let yearlyTable: typeof tables | null = null;
+
+    tables.each((_, el) => {
+      const table = $(el);
+      const rows = table.find('tr');
+      if (rows.length !== 11) {
+        return;
+      }
+      const headerText = rows
+        .eq(0)
+        .find('th, td')
+        .toArray()
+        .map((cell) => $(cell).text().trim().toUpperCase())
+        .join(' ');
+
+      if (!monthlyTable && monthRegex.test(headerText)) {
+        monthlyTable = table;
+      } else if (!yearlyTable && ytdRegex.test(headerText)) {
+        yearlyTable = table;
+      }
+    });
+
+    if (!monthlyTable) {
+      return null;
+    }
+    if (!yearlyTable) {
+      if (month === 1) {
+        yearlyTable = monthlyTable;
+      } else {
+        return null;
+      }
+    }
+
+    const getDataFromTable = (table: typeof tables) => {
+      const rows = table.find('tr').toArray().slice(1);
       const data: IRawRegistration[] = [];
       for (const row of rows) {
-        const cells = await row.$$('td');
-        const model = await cells[1].evaluate((el) => el.innerText);
-        const registrations = await cells[2].evaluate((el) => el.innerText);
-
+        const cells = $(row)
+          .find('th, td')
+          .toArray()
+          .map((cell) => $(cell).text().trim());
+        if (cells.length < 3) {
+          continue;
+        }
+        const modelParts = cells.slice(1, -1).filter(Boolean);
+        const rawModel =
+          modelParts.length === 2 &&
+          modelParts[1]
+            .toUpperCase()
+            .startsWith(`${modelParts[0].toUpperCase()} `)
+            ? modelParts[1]
+            : modelParts.join(' ');
+        const model = rawModel.replace(/\s+/g, ' ').trim();
+        const registrations = cells[cells.length - 1];
+        if (!model || !registrations) {
+          throw new Error('Invalid model row in top 10 table');
+        }
         data.push({
           model,
           registrations,
         });
       }
+      if (data.length !== 10) {
+        throw new Error(`Expected 10 rows in top 10 table, got ${data.length}`);
+      }
       return data;
     };
 
-    // Obtengo los datos
-    const topMonthlyModels: IRawRegistration[] = await getDataFromTable(
-      tables[0]
-    );
-    const topYearlyModels: IRawRegistration[] = await getDataFromTable(
-      tables[1]
-    );
+    const topMonthlyModels = getDataFromTable(monthlyTable);
+    const topYearlyModels = getDataFromTable(yearlyTable);
 
     const data: IData = {
       top_montly_models: topMonthlyModels,
       top_yearly_models: topYearlyModels,
     };
 
-    // Cierro el navegador
-    await browser.close();
-
-    // Retorno el buffer con los datos
     return Buffer.from(JSON.stringify(data, null, 2));
+  }
+
+  private async findReportLink(dateId: MonthDateId): Promise<string | null> {
+    const { year, month } = dateId;
+
+    // El reporte de (year, month) se publica en los primeros días del mes siguiente.
+    // month es 1-indexed, por lo que new Date(year, month, 1) apunta al 1 del mes siguiente.
+    const publicationStart = new Date(year, month, 1);
+    const publicationEnd = new Date(year, month + 1, 1);
+
+    let reportLink: string | null = null;
+    const maxPages = 30;
+
+    for (let page = 1; page <= maxPages; page++) {
+      const pageUrl = page === 1 ? SOURCE_URL : `${SOURCE_URL}page/${page}/`;
+      let mainPage: string;
+      try {
+        const res = await axios.get(pageUrl, {
+          headers: REQUEST_HEADERS,
+          timeout: 30000,
+        });
+        mainPage = res.data;
+      } catch (err) {
+        if (axios.isAxiosError(err) && err.response?.status === 404) {
+          break;
+        }
+        throw err;
+      }
+
+      const $page = cheerio.load(mainPage);
+      const cards = Array.from($page('.post-list a'));
+      if (cards.length === 0) {
+        break;
+      }
+
+      let passedTargetMonth = false;
+      for (const card of cards) {
+        const $card = $page(card);
+        const dateText = $card.find('.text-10').text().trim();
+        const reportDate = new Date(dateText);
+        if (Number.isNaN(reportDate.getTime())) {
+          continue;
+        }
+
+        if (reportDate < publicationStart) {
+          passedTargetMonth = true;
+          break;
+        }
+
+        if (reportDate >= publicationEnd) {
+          continue;
+        }
+
+        const subcategories = Array.from(
+          $card.find('.subcategories-container span')
+        ).map((el) => $page(el).text().trim().toLowerCase());
+        if (!subcategories.includes('car registrations')) {
+          continue;
+        }
+
+        reportLink = $card.attr('href') || null;
+      }
+
+      if (passedTargetMonth) {
+        break;
+      }
+    }
+
+    return reportLink;
   }
 
   async transform(
