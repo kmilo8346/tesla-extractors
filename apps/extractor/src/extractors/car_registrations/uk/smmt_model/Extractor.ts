@@ -44,6 +44,7 @@ class Extractor extends MonthExtractor {
 
     const { data: html } = await axios.get(SOURCE_URL, {
       headers: REQUEST_HEADERS,
+      timeout: 30000,
     });
     const $ = cheerio.load(html);
 
