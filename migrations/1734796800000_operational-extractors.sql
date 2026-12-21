@@ -94,8 +94,8 @@ CREATE TABLE IF NOT EXISTS germany.kba__registrations_by_model (
   year SMALLINT NOT NULL,
   month SMALLINT NOT NULL,
   brand TEXT NOT NULL,
-  model TEXT NOT NULL,
-  value INTEGER NOT NULL,
+  model TEXT,
+  value INTEGER,
   extracted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_germany_kba_model_ym
@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS turkey.osd__registrations_by_brand (
   year SMALLINT NOT NULL,
   month SMALLINT NOT NULL,
   brand TEXT NOT NULL,
-  registrations INTEGER NOT NULL,
+  registrations INTEGER,
   extracted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_turkey_osd_brand_ym

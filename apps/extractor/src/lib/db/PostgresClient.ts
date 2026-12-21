@@ -122,7 +122,16 @@ export class PostgresExtractorDb implements ExtractorDb {
     }
 
     const columns =
-      fields && fields.length > 0 ? fields : Object.keys(rows[0]);
+      fields && fields.length > 0
+        ? fields
+        : Array.from(
+            rows.reduce((set, row) => {
+              for (const key of Object.keys(row)) {
+                set.add(key);
+              }
+              return set;
+            }, new Set<string>())
+          );
     if (columns.length === 0) {
       return;
     }
