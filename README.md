@@ -11,7 +11,7 @@ Global automotive data extraction platform that downloads public vehicle registr
 
 ### 1. Start local dependencies
 
-Running the extractor in development mode automatically starts the local GCS emulator (`fake-gcs-server`), PostgreSQL (`postgres:16-alpine`), and applies pending SQL migrations:
+Running the extractor in development mode automatically starts the local GCS emulator (`fake-gcs-server`), PostgreSQL (`postgres:16-alpine`), their local web UIs (`pgweb` and `gcs-ui`), and applies pending SQL migrations:
 
 ```bash
 npm install

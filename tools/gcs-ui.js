@@ -1,6 +1,7 @@
 const http = require('http');
 const { URL } = require('url');
 
+const HOST = process.env.GCS_UI_HOST || '127.0.0.1';
 const PORT = Number(process.env.GCS_UI_PORT || 8082);
 const GCS_EMULATOR_PORT = process.env.GCS_EMULATOR_PORT || '4443';
 const GCS_HOST = (
@@ -9,7 +10,13 @@ const GCS_HOST = (
 const BUCKET = process.env.GCS_BUCKET || 'tesla-data-dev';
 
 const gcsUrl = new URL(GCS_HOST);
-const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const localHosts = new Set([
+  '127.0.0.1',
+  'localhost',
+  '::1',
+  '[::1]',
+  'gcs-emulator',
+]);
 if (!localHosts.has(gcsUrl.hostname.toLowerCase())) {
   console.error(
     `[gcs-ui] Refusing to connect to non-local STORAGE_EMULATOR_HOST "${gcsUrl.hostname}".`
@@ -269,8 +276,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT, HOST, () => {
   console.log(
-    `[gcs-ui] Local GCS Explorer running at http://127.0.0.1:${PORT} (bucket: ${BUCKET}, host: ${GCS_HOST})`
+    `[gcs-ui] Local GCS Explorer running at http://${HOST}:${PORT} (bucket: ${BUCKET}, host: ${GCS_HOST})`
   );
 });

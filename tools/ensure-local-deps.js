@@ -8,6 +8,8 @@ const { Client } = require('pg');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 const GCS_PORT = process.env.GCS_EMULATOR_PORT || '4443';
+const GCS_UI_PORT = process.env.GCS_UI_PORT || '8082';
+const PGWEB_PORT = process.env.PGWEB_PORT || '8081';
 const EMULATOR_HOST = (
   process.env.STORAGE_EMULATOR_HOST || `http://127.0.0.1:${GCS_PORT}`
 ).replace(/\/+$/, '');
@@ -109,13 +111,25 @@ async function waitFor(checkFn, timeoutMs = 30000) {
   return false;
 }
 
-async function isGcsUp() {
+async function isHttpUp(urlString) {
   try {
-    const res = await request(`${EMULATOR_HOST}/storage/v1/b`);
-    return res.status >= 200 && res.status < 300;
+    const res = await request(urlString);
+    return res.status >= 200 && res.status < 400;
   } catch {
     return false;
   }
+}
+
+async function isGcsUp() {
+  return isHttpUp(`${EMULATOR_HOST}/storage/v1/b`);
+}
+
+async function isGcsUiUp() {
+  return isHttpUp(`http://127.0.0.1:${GCS_UI_PORT}/`);
+}
+
+async function isPgwebUp() {
+  return isHttpUp(`http://127.0.0.1:${PGWEB_PORT}/`);
 }
 
 async function ensureBucket(bucketName) {
@@ -199,11 +213,15 @@ async function main() {
   const skipPg = !isLocalHost(parsedDbUrl.hostname);
 
   const gcsUp = skipGcs ? true : await isGcsUp();
+  const gcsUiUp = skipGcs ? true : await isGcsUiUp();
   const pgUp = skipPg ? true : await isPostgresUp();
+  const pgwebUp = skipPg ? true : await isPgwebUp();
 
   const toStart = [];
   if (!gcsUp) toStart.push('gcs-emulator');
+  if (!gcsUiUp) toStart.push('gcs-ui');
   if (!pgUp) toStart.push('postgres');
+  if (!pgwebUp) toStart.push('pgweb');
 
   if (toStart.length > 0) {
     startComposeServices(toStart, getComposeEnv(parsedDbUrl));
@@ -250,8 +268,14 @@ async function main() {
     });
   }
 
+  const uiLinks = [];
+  if (!skipPg) uiLinks.push(`pgweb: http://127.0.0.1:${PGWEB_PORT}`);
+  if (!skipGcs) uiLinks.push(`gcs-ui: http://127.0.0.1:${GCS_UI_PORT}`);
+
   console.log(
-    `[local-deps] Dependencias locales listas (GCS bucket: ${BUCKET_NAME}, Postgres: ${PG_DB}).`
+    `[local-deps] Dependencias locales listas (GCS bucket: ${BUCKET_NAME}, Postgres: ${PG_DB}${
+      uiLinks.length ? ` | ${uiLinks.join(', ')}` : ''
+    }).`
   );
 }
 

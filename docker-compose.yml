@@ -52,3 +52,20 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+
+  gcs-ui:
+    image: mirror.gcr.io/library/node:20-alpine
+    container_name: tesla-extractors-gcs-ui
+    ports:
+      - "127.0.0.1:${GCS_UI_PORT:-8082}:8082"
+    environment:
+      GCS_UI_HOST: 0.0.0.0
+      GCS_UI_PORT: "8082"
+      STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
+      GCS_BUCKET: ${GCS_BUCKET:-tesla-data-dev}
+    volumes:
+      - ./tools/gcs-ui.js:/app/gcs-ui.js:ro
+    command: ["node", "/app/gcs-ui.js"]
+    depends_on:
+      - gcs-emulator
+    restart: unless-stopped
