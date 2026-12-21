@@ -22,6 +22,10 @@ export class QuarterDateId extends DateId {
   toString(): string {
     return `${this.year}-Q${this.quarter}`;
   }
+
+  toPeriodFilter(): Record<string, number> {
+    return { year: this.year, quarter: this.quarter };
+  }
 }
 
 export abstract class QuarterExtractor extends BaseExtractor {

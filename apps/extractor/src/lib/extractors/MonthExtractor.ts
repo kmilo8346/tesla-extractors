@@ -1,4 +1,3 @@
-import path from 'path';
 import {
   BaseExtractor,
   Config,
@@ -6,14 +5,12 @@ import {
   FileData,
   FileOuput,
 } from './BaseExtractor';
-import { readFile, writeFile } from 'fs/promises';
-import Papa from 'papaparse';
-import { Parser } from 'json2csv';
 import chalk from 'chalk';
 
 interface MonthData {
   year: number;
   month: number;
+  [key: string]: unknown;
 }
 
 interface MonthConfig extends Config {
@@ -39,6 +36,10 @@ export class MonthDateId extends DateId {
 
   toString(): string {
     return `${this.year}-${String(this.month).padStart(2, '0')}`;
+  }
+
+  toPeriodFilter(): Record<string, number> {
+    return { year: this.year, month: this.month };
   }
 }
 
@@ -89,8 +90,8 @@ export abstract class MonthExtractor extends BaseExtractor<MonthConfig> {
     fileData: FileData
   ): Promise<FileOuput[]>;
 
-  async reindex(): Promise<void> {
-    await super.reindex();
+  async reindex(): Promise<Set<string>> {
+    const truncatedTables = await super.reindex();
 
     // Debo agregar _other_data.json al output
     const otherDatafileName = '_other_data.json';
@@ -102,31 +103,23 @@ export abstract class MonthExtractor extends BaseExtractor<MonthConfig> {
       const otherData: Record<string, MonthData[]> = JSON.parse(otherDataRaw);
 
       for (const key of Object.keys(otherData)) {
-        const outputPath = path.join(this.dataPath, `${key}.csv`);
-        const outputRaw = await readFile(outputPath, 'utf-8');
-        const outputParsed = Papa.parse<MonthData>(outputRaw, {
-          header: true,
-          dynamicTyping: true,
-        });
+        const table = this.getTableName(key);
+        if (!truncatedTables.has(key)) {
+          await this.db.truncateTable(this.config.region, table);
+          truncatedTables.add(key);
+        }
+        const rows = otherData[key];
+        await this.db.insertRows(this.config.region, table, rows);
 
-        const otherOutputData = otherData[key];
-        const finalData = [...outputParsed.data, ...otherOutputData]
-          // Ordeno por año y mes
-          .sort((a, b) => {
-            if (a.year === b.year) {
-              return a.month - b.month;
-            }
-
-            return a.year - b.year;
-          });
-
-        const json2csvParser = new Parser({});
-        const csv = json2csvParser.parse(finalData);
-        await writeFile(outputPath, csv);
-
-        console.log(`> ${chalk.green(`Saved [${otherDatafileName}] ${key}`)}`);
+        console.log(
+          `> ${chalk.green(
+            `Saved [${otherDatafileName}] ${this.config.region}.${table} (${rows.length} rows)`
+          )}`
+        );
       }
     }
+
+    return truncatedTables;
   }
 
   protected async debugDownload(year: number, month: number) {
