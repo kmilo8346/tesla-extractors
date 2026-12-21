@@ -6,7 +6,6 @@ import {
   FileData,
   FileOuput,
 } from './BaseExtractor';
-import fs from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import Papa from 'papaparse';
 import { Parser } from 'json2csv';
@@ -30,7 +29,7 @@ export class MonthDateId extends DateId {
   }
 
   static fromText(text: string): DateId {
-    const [year, month] = text.split('_').map((x) => parseInt(x));
+    const [year, month] = text.split(/[-_]/).map((x) => parseInt(x));
     return new MonthDateId(year, month);
   }
 
@@ -39,7 +38,7 @@ export class MonthDateId extends DateId {
   }
 
   toString(): string {
-    return `${this.year}_${this.month}`;
+    return `${this.year}-${String(this.month).padStart(2, '0')}`;
   }
 }
 
@@ -95,9 +94,11 @@ export abstract class MonthExtractor extends BaseExtractor<MonthConfig> {
 
     // Debo agregar _other_data.json al output
     const otherDatafileName = '_other_data.json';
-    const otherDataPath = path.join(this.downloadsPath, otherDatafileName);
-    if (fs.existsSync(otherDataPath)) {
-      const otherDataRaw = await readFile(otherDataPath, 'utf-8');
+    const otherDataKey = this.getRawKey(otherDatafileName);
+    if (await this.storage.exists(otherDataKey)) {
+      const otherDataRaw = (await this.storage.get(otherDataKey)).toString(
+        'utf-8'
+      );
       const otherData: Record<string, MonthData[]> = JSON.parse(otherDataRaw);
 
       for (const key of Object.keys(otherData)) {
@@ -136,22 +137,20 @@ export abstract class MonthExtractor extends BaseExtractor<MonthConfig> {
       return;
     }
 
-    const filePath = path.join(
-      this.downloadsPath,
-      `${dateId.toString()}.${this.config.fileext}`
-    );
-    await writeFile(filePath, result);
-    console.log(`> File saved at ${filePath}`);
+    const fileName = `${dateId.toString()}.${this.config.fileext}`;
+    const rawKey = this.getRawKey(fileName);
+    await this.storage.put(rawKey, result);
+    console.log(`> File saved at ${rawKey}`);
   }
 
   protected async debugTransform(year: number, month: number) {
     const dateId = new MonthDateId(year, month);
-    const filePath = path.join(
-      this.downloadsPath,
-      `${dateId.toString()}.${this.config.fileext}`
+    const fileName = `${dateId.toString()}.${this.config.fileext}`;
+    const rawKey = this.getRawKey(fileName);
+    const fileData = await this.storage.get(rawKey);
+    await this.withTempFile(fileName, fileData, (tempPath) =>
+      this.transform(dateId, { path: tempPath, data: fileData })
     );
-    const fileData = await readFile(filePath);
-    await this.transform(dateId, { path: filePath, data: fileData });
     console.log(`> Data transformed ${dateId.toString()}`);
   }
 }

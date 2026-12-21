@@ -27,6 +27,8 @@ interface IData {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'hong_kong',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'hong_kong'],
       source: 'hkevdb',
       fileext: 'json',

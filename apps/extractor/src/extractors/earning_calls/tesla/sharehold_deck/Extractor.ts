@@ -14,8 +14,11 @@ const SOURCE_URL = 'https://ir.tesla.com/#quarterly-disclosure';
 class Extractor extends QuarterExtractor {
   constructor() {
     super({
+      region: 'global',
+      topic: 'earning_calls',
       folders: ['earning_calls', 'tesla'],
       source: 'shareholder_deck',
+      disabled: true,
       fileext: 'pdf',
     });
   }

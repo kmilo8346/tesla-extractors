@@ -1,13 +1,19 @@
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
-import { readdir, readFile, unlink } from 'fs/promises';
+import { appendFileSync, existsSync, mkdirSync } from 'fs';
+import { mkdtemp, rm, unlink, writeFile } from 'fs/promises';
 import { Parser } from 'json2csv';
+import os from 'os';
 import path from 'path';
 import chalk from 'chalk';
+import { getRawStorage, RawStorage } from '../storage/RawStorage';
 
 const SOURCES_PATH = path.join(
   process.cwd(),
   process.env.TESLA_DATA_LOCAL_PATH
 );
+
+const SLUG_REGEX = /^[a-z0-9_]+$/;
+
+export type ExtractorTopic = 'car_registrations' | 'earning_calls';
 
 export interface FileData {
   path: string;
@@ -21,6 +27,8 @@ export interface FileOuput {
 }
 
 export interface Config {
+  region: string;
+  topic: ExtractorTopic;
   folders: string[];
   source: string;
   fileext: string;
@@ -70,24 +78,51 @@ export class DateId {
 
 export abstract class BaseExtractor<C extends Config = Config> {
   public config: C;
-  public downloadsPath: string;
   public dataPath: string;
+  protected storage: RawStorage;
 
   constructor(config: C) {
-    this.config = config;
-    this.downloadsPath = path.join(
-      SOURCES_PATH,
-      path.join(...config.folders),
-      '_',
-      config.source
-    );
-    this.dataPath = path.join(SOURCES_PATH, path.join(...config.folders));
+    if (!SLUG_REGEX.test(config.region)) {
+      throw new Error(
+        `Invalid extractor region "${config.region}": must match ${SLUG_REGEX}`
+      );
+    }
+    if (!SLUG_REGEX.test(config.source)) {
+      throw new Error(
+        `Invalid extractor source "${config.source}": must match ${SLUG_REGEX}`
+      );
+    }
 
-    // Crear directorios
-    // downloads
-    mkdirSync(this.downloadsPath, { recursive: true });
-    // data
+    this.config = config;
+    this.dataPath = path.join(SOURCES_PATH, path.join(...config.folders));
+    this.storage = getRawStorage();
+
+    // Crear directorio de salida CSV
     mkdirSync(this.dataPath, { recursive: true });
+  }
+
+  protected getStoragePrefix(): string {
+    const { region, topic, source } = this.config;
+    return `${region}/${topic}/${source}`;
+  }
+
+  protected getRawKey(fileName: string): string {
+    return `${this.getStoragePrefix()}/${fileName}`;
+  }
+
+  protected async withTempFile<T>(
+    fileName: string,
+    data: Buffer,
+    fn: (tempPath: string) => Promise<T>
+  ): Promise<T> {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), 'tesla-extractor-'));
+    const tempPath = path.join(tempDir, fileName);
+    try {
+      await writeFile(tempPath, data);
+      return await fn(tempPath);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   }
 
   /**
@@ -107,8 +142,7 @@ export abstract class BaseExtractor<C extends Config = Config> {
    * la transforma y la guarda en los archivos csv
    */
   async extract(): Promise<void> {
-    const { folders, source, fileext } = this.config;
-    const folder = path.join(...folders);
+    const { region, topic, source, fileext } = this.config;
 
     console.log('');
 
@@ -117,15 +151,16 @@ export abstract class BaseExtractor<C extends Config = Config> {
       return;
     }
 
-    console.log(`Running [${folder}] ${source} extractor...`);
+    console.log(`Running [${region}/${topic}] ${source} extractor...`);
 
     const dateId = await this.resolveId();
     const fileName = `${dateId.toString()}.${fileext}`;
+    const rawKey = this.getRawKey(fileName);
 
     // Si ya tengo el fichero no hago nada
-    const exists = existsSync(path.join(this.downloadsPath, fileName));
+    const exists = await this.storage.exists(rawKey);
     if (exists) {
-      console.log(`> ${chalk.gray(`File ${fileName} already downloaded`)}`);
+      console.log(`> ${chalk.gray(`File ${rawKey} already downloaded`)}`);
       return;
     }
 
@@ -152,17 +187,20 @@ export abstract class BaseExtractor<C extends Config = Config> {
       return;
     }
 
-    // Guardo el archivo en downloads
-    // Para tener un record de lo descargado
-    const filePath = path.join(this.downloadsPath, fileName);
-    writeFileSync(filePath, result);
+    // Guardo el archivo crudo en storage
+    await this.storage.put(rawKey, result);
 
     try {
-      // Lo mando a transformar
-      const fileOutputs = await this.transform(dateId, {
-        path: filePath,
-        data: result,
-      });
+      // Lo mando a transformar (archivo temporal en /tmp solo durante transform)
+      const fileOutputs = await this.withTempFile(
+        fileName,
+        result,
+        (tempPath) =>
+          this.transform(dateId, {
+            path: tempPath,
+            data: result,
+          })
+      );
 
       // Lo mando a salvar
       await this.save(dateId, fileOutputs);
@@ -171,7 +209,7 @@ export abstract class BaseExtractor<C extends Config = Config> {
       // elimino el archivo descargado
       // para que no quede un archivo sin procesar
       console.log('- Cleaning downloaded file...');
-      await unlink(filePath);
+      await this.storage.delete(rawKey);
 
       // Imprimo el error
       console.error(error);
@@ -213,49 +251,58 @@ export abstract class BaseExtractor<C extends Config = Config> {
   }
 
   /**
-   * Reindexa los datos en base a los archivos de downloads
+   * Reindexa los datos en base a los archivos crudos en storage
    */
   async reindex(): Promise<void> {
     const { fileext } = this.config;
+    const prefix = `${this.getStoragePrefix()}/`;
 
-    // Cargo los archivos de downloads
-    let downloads = await readdir(this.downloadsPath);
+    // Cargo las claves de storage
+    const keys = await this.storage.list(prefix);
 
-    // Ignore .DS_Store files y ficheros que empiezan por _
-    downloads = downloads.filter(
-      (download) => !(download.startsWith('.') || download.startsWith('_'))
-    );
+    // Ignore ficheros ocultos, prefijo _ o subcarpetas
+    const downloadKeys = keys.filter((key) => {
+      const relative = key.slice(prefix.length);
+      return (
+        relative.length > 0 &&
+        !relative.includes('/') &&
+        !relative.startsWith('.') &&
+        !relative.startsWith('_')
+      );
+    });
 
     // Creo download data que tiene mas info de los archivos
-    const downloadData: { dateId: DateId; data: Buffer }[] = [];
-    for (const fileName of downloads) {
-      const buffer = await readFile(path.join(this.downloadsPath, fileName));
+    const downloadData: { dateId: DateId; fileName: string; data: Buffer }[] =
+      [];
+    for (const key of downloadKeys) {
+      const fileName = key.slice(prefix.length);
+      const buffer = await this.storage.get(key);
       const dateId = await this.resolveIdFromText(
         fileName.replace(`.${fileext}`, '')
       );
       downloadData.push({
         dateId,
+        fileName,
         data: buffer,
       });
     }
 
-    // Ordenos los archivos por date id
+    // Ordeno los archivos por date id
     downloadData.sort((a, b) => {
       return a.dateId.valueOf() - b.dateId.valueOf();
     });
 
     // Transformo cada archivo y lo guardo
-    let deletedMap: { [key: string]: boolean } = {};
+    const deletedMap: { [key: string]: boolean } = {};
     for (const download of downloadData) {
-      const { dateId, data } = download;
-      const { fileext } = this.config;
-      let fileName = `${dateId.toString()}.${fileext}`;
-      const filePath = path.join(this.downloadsPath, fileName);
+      const { dateId, fileName, data } = download;
 
-      const outputs = await this.transform(dateId, {
-        path: filePath,
-        data,
-      });
+      const outputs = await this.withTempFile(fileName, data, (tempPath) =>
+        this.transform(dateId, {
+          path: tempPath,
+          data,
+        })
+      );
 
       // Como estoy reindexando, debo sobre escribir los archivos
       // por eso elimino los archivos antes de guardar los nuevos
@@ -285,11 +332,11 @@ export abstract class BaseExtractor<C extends Config = Config> {
 
   /**
    * Transforma los datos descargados
-   * y retorna un arreglo de FileData
-   * cada fileData tiene el nombre del archivo
+   * y retorna un arreglo de FileOuput
+   * cada FileOuput tiene el nombre del archivo
    * y los objetos a agregar al archivo
    * @param dateId
-   * @param buffer
+   * @param fileData
    */
   abstract transform(dateId: DateId, fileData: FileData): Promise<FileOuput[]>;
 

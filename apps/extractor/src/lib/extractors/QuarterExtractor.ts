@@ -9,7 +9,7 @@ export class QuarterDateId extends DateId {
   }
 
   static fromText(text: string): DateId {
-    const parts = text.split('_');
+    const parts = text.split(/[-_]/);
     const year = parseInt(parts[0]);
     const quarter = parseInt(parts[1].replace('Q', ''));
     return new QuarterDateId(year, quarter);
@@ -20,7 +20,7 @@ export class QuarterDateId extends DateId {
   }
 
   toString(): string {
-    return `${this.year}_Q${this.quarter}`;
+    return `${this.year}-Q${this.quarter}`;
   }
 }
 

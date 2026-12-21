@@ -25,8 +25,11 @@ interface IData {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'ireland',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'ireland'],
       source: 'beepbeep',
+      disabled: true,
       fileext: 'json',
     });
   }

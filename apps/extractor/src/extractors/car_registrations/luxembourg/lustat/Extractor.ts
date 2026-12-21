@@ -12,8 +12,11 @@ const SOURCE_URL = `https://lustat.statec.lu/rest/data/LU1,DF_D6124,1.1/.M.._T+C
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'luxembourg',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'luxembourg'],
       source: 'lustat',
+      disabled: true,
       fileext: 'json',
     });
   }

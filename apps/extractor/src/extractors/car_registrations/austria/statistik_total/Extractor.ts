@@ -29,8 +29,11 @@ const MONTH_MAP = {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'austria',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'austria'],
       source: 'statistik_total',
+      disabled: true,
       fileext: 'ods',
     });
   }

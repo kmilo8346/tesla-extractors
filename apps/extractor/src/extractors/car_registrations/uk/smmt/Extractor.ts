@@ -23,6 +23,8 @@ const BRAND_ALIASES: Record<string, string> = {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'uk',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'uk'],
       source: 'smmt',
       fileext: 'xls',

@@ -14,6 +14,8 @@ const POSTS_URL = 'https://pfa-auto.fr/wp-json/wp/v2/posts';
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'france',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'france'],
       source: 'pfa_brand',
       fileext: 'pdf',
