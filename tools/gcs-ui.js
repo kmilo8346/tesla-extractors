@@ -2,8 +2,9 @@ const http = require('http');
 const { URL } = require('url');
 
 const PORT = Number(process.env.GCS_UI_PORT || 8082);
+const GCS_EMULATOR_PORT = process.env.GCS_EMULATOR_PORT || '4443';
 const GCS_HOST = (
-  process.env.STORAGE_EMULATOR_HOST || 'http://127.0.0.1:4443'
+  process.env.STORAGE_EMULATOR_HOST || `http://127.0.0.1:${GCS_EMULATOR_PORT}`
 ).replace(/\/+$/, '');
 const BUCKET = process.env.GCS_BUCKET || 'tesla-data-dev';
 
