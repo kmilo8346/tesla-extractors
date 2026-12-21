@@ -34,6 +34,8 @@ type IData = {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'south_korea',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'south_korea'],
       source: 'kaida',
       fileext: 'json',

@@ -51,6 +51,8 @@ interface IData {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'malaysia',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'malaysia'],
       source: 'datagov',
       fileext: 'json',

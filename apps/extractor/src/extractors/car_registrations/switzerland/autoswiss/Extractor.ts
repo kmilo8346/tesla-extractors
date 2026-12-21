@@ -20,6 +20,8 @@ interface IRow {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'switzerland',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'switzerland'],
       source: 'autoswiss',
       fileext: 'xlsx',

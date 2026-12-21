@@ -68,6 +68,8 @@ async function gotoWithRetry(
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'europe',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'global'],
       source: 'acea',
       fileext: 'pdf',

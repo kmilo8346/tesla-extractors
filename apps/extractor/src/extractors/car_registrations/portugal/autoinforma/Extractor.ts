@@ -24,6 +24,8 @@ interface IData {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'portugal',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'portugal'],
       source: 'autoinforma',
       fileext: 'json',

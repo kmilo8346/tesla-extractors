@@ -34,6 +34,8 @@ interface Cell {
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'australia',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'australia'],
       source: 'electricvehiclecouncil',
       fileext: 'xlsx',

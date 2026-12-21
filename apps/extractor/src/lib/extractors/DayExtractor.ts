@@ -17,7 +17,7 @@ export class DayDateId extends DateId {
   }
 
   static fromText(text: string): DateId {
-    const [year, month, day] = text.split('_').map((x) => parseInt(x));
+    const [year, month, day] = text.split(/[-_]/).map((x) => parseInt(x));
     return new DayDateId(year, month, day);
   }
 
@@ -26,7 +26,9 @@ export class DayDateId extends DateId {
   }
 
   toString(): string {
-    return `${this.year}_${this.month}_${this.day}`;
+    return `${this.year}-${String(this.month).padStart(2, '0')}-${String(
+      this.day
+    ).padStart(2, '0')}`;
   }
 }
 

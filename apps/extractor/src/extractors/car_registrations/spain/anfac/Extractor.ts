@@ -18,6 +18,8 @@ const USER_AGENT =
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'spain',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'spain'],
       source: 'anfac',
       fileext: 'pdf',

@@ -30,6 +30,8 @@ const MONTH_MAP = {
 class Extractor extends DayExtractor {
   constructor() {
     super({
+      region: 'austria',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'austria'],
       source: 'statistik_provisional',
       fileext: 'ods',

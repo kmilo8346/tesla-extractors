@@ -13,6 +13,8 @@ const SOURCE_URL = 'https://www.bovag.nl/pers/cijfers';
 class Extractor extends MonthExtractor {
   constructor() {
     super({
+      region: 'netherlands',
+      topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'netherlands'],
       source: 'bovag',
       fileext: 'pdf',
