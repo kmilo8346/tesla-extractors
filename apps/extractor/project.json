@@ -37,10 +37,10 @@
         }
       }
     },
-    "ensure-storage": {
+    "ensure-deps": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "node tools/ensure-local-gcs.js"
+        "command": "node tools/ensure-local-deps.js"
       }
     },
     "serve-node": {
@@ -66,7 +66,7 @@
       "configurations": {
         "development": {
           "commands": [
-            "node tools/ensure-local-gcs.js",
+            "node tools/ensure-local-deps.js",
             "npx nx run extractor:serve-node:development"
           ],
           "parallel": false

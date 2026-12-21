@@ -43,5 +43,6 @@ Thumbs.db
 
 .env
 .local-gcs
+.local-pg
 eng.traineddata
 GoogleCredentials.json
