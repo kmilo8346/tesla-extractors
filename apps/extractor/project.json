@@ -37,7 +37,13 @@
         }
       }
     },
-    "serve": {
+    "ensure-storage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node tools/ensure-local-gcs.js"
+      }
+    },
+    "serve-node": {
       "executor": "@nx/js:node",
       "defaultConfiguration": "development",
       "dependsOn": ["build"],
@@ -51,6 +57,22 @@
         },
         "production": {
           "buildTarget": "extractor:build:production"
+        }
+      }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "defaultConfiguration": "development",
+      "configurations": {
+        "development": {
+          "commands": [
+            "node tools/ensure-local-gcs.js",
+            "npx nx run extractor:serve-node:development"
+          ],
+          "parallel": false
+        },
+        "production": {
+          "command": "npx nx run extractor:serve-node:production"
         }
       }
     }
