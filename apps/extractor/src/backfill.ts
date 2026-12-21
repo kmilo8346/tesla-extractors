@@ -14,10 +14,14 @@ interface CliOptions {
   dataPath: string;
 }
 
-function loadEnvFile(filePath: string, override = false): boolean {
+function loadEnvFile(
+  filePath: string,
+  override = false
+): Record<string, string> | null {
   if (!fs.existsSync(filePath)) {
-    return false;
+    return null;
   }
+  const loaded: Record<string, string> = {};
   const content = fs.readFileSync(filePath, 'utf-8');
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -36,11 +40,12 @@ function loadEnvFile(filePath: string, override = false): boolean {
     ) {
       value = value.slice(1, -1);
     }
+    loaded[key] = value;
     if (override || process.env[key] === undefined) {
       process.env[key] = value;
     }
   }
-  return true;
+  return loaded;
 }
 
 function isLocalHost(hostname: string): boolean {
@@ -102,22 +107,29 @@ function configureEnvironment(env: TargetEnv): void {
 
   if (env === 'production') {
     const prodEnvPath = path.join(repoRoot, '.env.production');
-    const loaded = loadEnvFile(prodEnvPath, true);
+    const prodVars = loadEnvFile(prodEnvPath, true);
     process.env.NODE_ENV = 'production';
     delete process.env.STORAGE_EMULATOR_HOST;
 
-    if (!process.env.GCS_BUCKET) {
-      throw new Error(
-        `GCS_BUCKET is required for --env=production (checked ${prodEnvPath} and environment).`
-      );
-    }
-    if (!process.env.DATABASE_URL) {
-      throw new Error(
-        `DATABASE_URL is required for --env=production (checked ${prodEnvPath} and environment).`
-      );
-    }
+    const gcsBucket = prodVars ? prodVars.GCS_BUCKET : process.env.GCS_BUCKET;
+    const databaseUrl = prodVars
+      ? prodVars.DATABASE_URL
+      : process.env.DATABASE_URL;
 
-    const dbUrl = new URL(process.env.DATABASE_URL);
+    if (!gcsBucket) {
+      throw new Error(
+        `GCS_BUCKET is required for --env=production (checked ${prodEnvPath}${prodVars ? '' : ' and environment'}).`
+      );
+    }
+    if (!databaseUrl) {
+      throw new Error(
+        `DATABASE_URL is required for --env=production (checked ${prodEnvPath}${prodVars ? '' : ' and environment'}).`
+      );
+    }
+    process.env.GCS_BUCKET = gcsBucket;
+    process.env.DATABASE_URL = databaseUrl;
+
+    const dbUrl = new URL(databaseUrl);
     if (isLocalHost(dbUrl.hostname)) {
       throw new Error(
         `Refusing to run --env=production against local Postgres host "${dbUrl.hostname}".`
@@ -125,7 +137,7 @@ function configureEnvironment(env: TargetEnv): void {
     }
     console.log(
       chalk.yellow(
-        `[backfill] Target: PRODUCTION${loaded ? ' (.env.production)' : ''} | GCS bucket: ${process.env.GCS_BUCKET} | Postgres: ${dbUrl.hostname}:${dbUrl.port || '5432'}${dbUrl.pathname}`
+        `[backfill] Target: PRODUCTION${prodVars ? ' (.env.production)' : ''} | GCS bucket: ${gcsBucket} | Postgres: ${dbUrl.hostname}:${dbUrl.port || '5432'}${dbUrl.pathname}`
       )
     );
   } else {
