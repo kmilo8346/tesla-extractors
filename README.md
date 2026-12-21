@@ -64,11 +64,11 @@ Optional flags: `--overwrite`, `--upload-only`, `--data-path=../tesla-data`.
   docker exec -it tesla-extractors-postgres psql -U postgres -d tesla_extractors_dev
   ```
 
-### Local GCS Storage (`gcs:ui` & HTTP API)
+### Local GCS Storage (`gcs-ui` & HTTP API)
 
-- **Web UI (`npm run gcs:ui`):** lightweight local browser for the GCS emulator (`tesla-data-dev`) with inline preview and download for PDF, JSON, CSV, and binary files:
+- **Web UI (`gcs-ui`):** included in `docker-compose.yml` (and auto-started in development) with inline preview and download for PDF, JSON, CSV, and binary files:
   ```bash
-  npm run gcs:ui
+  docker compose up -d gcs-ui
   ```
   Open `http://127.0.0.1:8082` in your browser (override port with `GCS_UI_PORT`).
 - **HTTP API:**

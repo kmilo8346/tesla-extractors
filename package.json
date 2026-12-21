@@ -2,9 +2,7 @@
   "name": "@tesla-extractors/source",
   "version": "0.0.0",
   "license": "MIT",
-  "scripts": {
-    "gcs:ui": "node tools/gcs-ui.js"
-  },
+  "scripts": {},
   "private": true,
   "dependencies": {
     "@aws-sdk/client-textract": "^3.645.0",
