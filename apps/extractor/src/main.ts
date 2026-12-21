@@ -1,10 +1,9 @@
 import extractors from './extractors';
-import generators from './generators';
-import { closeExtractorDb } from './lib';
+import { BaseGenerator, closeExtractorDb } from './lib';
 
 const DEBUG_EXTRACTOR = process.env['DEBUG_EXTRACTOR'];
 const DEBUG_GENERATOR = process.env['DEBUG_GENERATOR'];
-let isDebugMode = DEBUG_EXTRACTOR || DEBUG_GENERATOR;
+const isDebugMode = Boolean(DEBUG_EXTRACTOR || DEBUG_GENERATOR);
 
 const run = async () => {
   try {
@@ -28,6 +27,8 @@ const run = async () => {
 
       // Debug generator
       if (DEBUG_GENERATOR) {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const generators: BaseGenerator[] = require('./generators').default;
         // Encuentro el generator
         const toDebug = generators.find((t) => t.getId() === DEBUG_GENERATOR);
 
@@ -43,11 +44,6 @@ const run = async () => {
       // Ejecuto los extractores
       for (const extractor of extractors) {
         await extractor.extract();
-      }
-
-      // Ejecuto los generadores
-      for (const generator of generators) {
-        await generator.run();
       }
     }
   } finally {
