@@ -23,31 +23,38 @@ const DATABASE_URL =
     PG_PASSWORD
   )}@127.0.0.1:${PG_PORT}/${encodeURIComponent(PG_DB)}`;
 
-function getComposeEnv() {
+function parseDatabaseUrl() {
+  try {
+    return new URL(DATABASE_URL);
+  } catch {
+    throw new Error('DATABASE_URL tiene un formato de URL inválido.');
+  }
+}
+
+function getComposeEnv(parsedDbUrl) {
   const env = { ...process.env };
   if (process.env.DATABASE_URL) {
-    try {
-      const parsed = new URL(process.env.DATABASE_URL);
-      if (parsed.port) env.POSTGRES_PORT = parsed.port;
-      if (parsed.username) env.POSTGRES_USER = decodeURIComponent(parsed.username);
-      if (parsed.password) env.POSTGRES_PASSWORD = decodeURIComponent(parsed.password);
-      const db = parsed.pathname.replace(/^\/+/, '');
-      if (db) env.POSTGRES_DB = decodeURIComponent(db);
-    } catch {
-      // ignore invalid URL, pg client will report the connection error
+    if (parsedDbUrl.port) env.POSTGRES_PORT = parsedDbUrl.port;
+    if (parsedDbUrl.username) {
+      env.POSTGRES_USER = decodeURIComponent(parsedDbUrl.username);
     }
+    if (parsedDbUrl.password) {
+      env.POSTGRES_PASSWORD = decodeURIComponent(parsedDbUrl.password);
+    }
+    const db = parsedDbUrl.pathname.replace(/^\/+/, '');
+    if (db) env.POSTGRES_DB = decodeURIComponent(db);
   }
   return env;
 }
 
-function isLocalDatabaseUrl() {
-  if (!process.env.DATABASE_URL) return true;
-  try {
-    const host = new URL(process.env.DATABASE_URL).hostname;
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1';
-  } catch {
-    return false;
-  }
+function isLocalHost(hostname) {
+  const normalized = hostname.toLowerCase();
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === 'localhost' ||
+    normalized === '::1' ||
+    normalized === '[::1]'
+  );
 }
 
 function request(urlString, options = {}) {
@@ -153,7 +160,7 @@ async function isPostgresUp() {
   }
 }
 
-function startComposeServices(services) {
+function startComposeServices(services, composeEnv) {
   if (!hasDockerDaemon()) {
     console.error(
       `[local-deps] Faltan dependencias locales (${services.join(
@@ -170,7 +177,7 @@ function startComposeServices(services) {
   );
   execSync(`docker compose up -d ${services.join(' ')}`, {
     cwd: REPO_ROOT,
-    env: getComposeEnv(),
+    env: composeEnv,
     stdio: 'inherit',
   });
 }
@@ -184,11 +191,12 @@ async function main() {
     return;
   }
 
+  const parsedDbUrl = parseDatabaseUrl();
   const skipGcs =
     process.env.STORAGE_DRIVER === 'gcs' ||
     process.env.SKIP_LOCAL_GCS === 'true' ||
     process.env.SKIP_LOCAL_GCS === '1';
-  const skipPg = !isLocalDatabaseUrl();
+  const skipPg = !isLocalHost(parsedDbUrl.hostname);
 
   const gcsUp = skipGcs ? true : await isGcsUp();
   const pgUp = skipPg ? true : await isPostgresUp();
@@ -198,7 +206,7 @@ async function main() {
   if (!pgUp) toStart.push('postgres');
 
   if (toStart.length > 0) {
-    startComposeServices(toStart);
+    startComposeServices(toStart, getComposeEnv(parsedDbUrl));
   }
 
   if (!skipGcs) {
@@ -221,8 +229,11 @@ async function main() {
     if (!pgUp) {
       const ready = await waitFor(isPostgresUp, 30000);
       if (!ready) {
+        const dbTarget = `${parsedDbUrl.hostname}:${
+          parsedDbUrl.port || '5432'
+        }${parsedDbUrl.pathname}`;
         console.error(
-          `[local-deps] PostgreSQL no respondió en ${DATABASE_URL} después de 30s.`
+          `[local-deps] PostgreSQL no respondió en ${dbTarget} después de 30s.`
         );
         process.exit(1);
       }
