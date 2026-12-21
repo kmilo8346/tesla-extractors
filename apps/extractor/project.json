@@ -37,10 +37,16 @@
         }
       }
     },
+    "ensure-storage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node tools/ensure-local-gcs.js"
+      }
+    },
     "serve": {
       "executor": "@nx/js:node",
       "defaultConfiguration": "development",
-      "dependsOn": ["build"],
+      "dependsOn": ["build", "ensure-storage"],
       "options": {
         "buildTarget": "extractor:build",
         "runBuildTargetDependencies": false

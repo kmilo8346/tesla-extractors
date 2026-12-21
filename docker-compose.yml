@@ -1,0 +1,20 @@
+services:
+  gcs-emulator:
+    image: fsouza/fake-gcs-server:1.52
+    container_name: tesla-extractors-gcs-emulator
+    ports:
+      - "${GCS_EMULATOR_PORT:-4443}:4443"
+    volumes:
+      - ./.local-gcs:/storage
+    command:
+      - -scheme
+      - http
+      - -port
+      - "4443"
+      - -backend
+      - filesystem
+      - -filesystem-root
+      - /storage
+      - -external-url
+      - http://localhost:${GCS_EMULATOR_PORT:-4443}
+    restart: unless-stopped
