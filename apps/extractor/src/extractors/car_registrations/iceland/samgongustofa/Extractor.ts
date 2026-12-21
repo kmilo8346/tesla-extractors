@@ -22,6 +22,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'iceland'],
       source: 'samgongustofa',
+      disabled: true,
       fileext: 'json',
       published_day: 5,
     });

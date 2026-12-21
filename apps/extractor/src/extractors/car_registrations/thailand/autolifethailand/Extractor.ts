@@ -29,6 +29,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'thailand'],
       source: 'autolifethailand',
+      disabled: true,
       fileext: 'jpg',
     });
   }

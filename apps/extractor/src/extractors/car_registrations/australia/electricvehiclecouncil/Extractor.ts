@@ -38,6 +38,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'australia'],
       source: 'electricvehiclecouncil',
+      disabled: true,
       fileext: 'xlsx',
     });
   }

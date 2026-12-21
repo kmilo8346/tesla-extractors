@@ -16,6 +16,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'luxembourg'],
       source: 'lustat',
+      disabled: true,
       fileext: 'json',
     });
   }

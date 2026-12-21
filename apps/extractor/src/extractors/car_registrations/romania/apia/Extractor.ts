@@ -18,6 +18,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'romania'],
       source: 'apia',
+      disabled: true,
       fileext: 'pdf',
     });
   }

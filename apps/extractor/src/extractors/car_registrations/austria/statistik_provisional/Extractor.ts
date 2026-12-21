@@ -34,6 +34,7 @@ class Extractor extends DayExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'austria'],
       source: 'statistik_provisional',
+      disabled: true,
       fileext: 'ods',
     });
   }

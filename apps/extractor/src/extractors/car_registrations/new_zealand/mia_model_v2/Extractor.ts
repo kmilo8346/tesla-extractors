@@ -24,6 +24,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'new_zealand'],
       source: 'mia_model_v2',
+      disabled: true,
       fileext: 'xlsx',
     });
   }

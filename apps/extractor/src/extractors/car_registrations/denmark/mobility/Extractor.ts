@@ -49,6 +49,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'denmark'],
       source: 'mobility',
+      disabled: true,
       fileext: 'json',
     });
   }

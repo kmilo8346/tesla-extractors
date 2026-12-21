@@ -18,6 +18,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'italy'],
       source: 'unrae',
+      disabled: true,
       fileext: 'pdf',
     });
   }

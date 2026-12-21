@@ -79,6 +79,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'singapore'],
       source: 'lta',
+      disabled: true,
       fileext: 'json',
     });
   }

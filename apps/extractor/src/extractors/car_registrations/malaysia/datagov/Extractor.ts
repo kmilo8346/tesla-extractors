@@ -55,6 +55,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'malaysia'],
       source: 'datagov',
+      disabled: true,
       fileext: 'json',
     });
   }

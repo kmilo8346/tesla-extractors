@@ -29,6 +29,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'ireland'],
       source: 'beepbeep',
+      disabled: true,
       fileext: 'json',
     });
   }

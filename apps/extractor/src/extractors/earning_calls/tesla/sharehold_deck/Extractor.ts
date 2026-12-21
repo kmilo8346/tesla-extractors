@@ -18,6 +18,7 @@ class Extractor extends QuarterExtractor {
       topic: 'earning_calls',
       folders: ['earning_calls', 'tesla'],
       source: 'shareholder_deck',
+      disabled: true,
       fileext: 'pdf',
     });
   }

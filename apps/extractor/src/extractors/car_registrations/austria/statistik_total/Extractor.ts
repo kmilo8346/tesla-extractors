@@ -33,6 +33,7 @@ class Extractor extends MonthExtractor {
       topic: 'car_registrations',
       folders: ['car_registrations', 'countries', 'austria'],
       source: 'statistik_total',
+      disabled: true,
       fileext: 'ods',
     });
   }
