@@ -1,64 +1,64 @@
-# Producto — Plataforma de Extractores de Datos Automotrices
+# Product — Automotive Data Extractors Platform
 
-## Visión
+## Vision
 
-Este proyecto es una **plataforma fuente de datos automotrices** a nivel mundial (el nombre `tesla-extractors` es histórico; el alcance no se limita a Tesla).
+This project is a **global automotive data source platform** (the `tesla-extractors` name is legacy; the scope is not limited to Tesla).
 
-Su objetivo es conectarse a fuentes públicas oficiales (asociaciones automotrices, gobiernos, APIs, reportes) para extraer la mayor cantidad de información útil posible —matriculaciones por marca y modelo, participación de eléctricos vs. combustión, segmentos, etc.— y dejarla almacenada y estructurada de forma automatizada.
+Its goal is to connect to official public sources (automotive associations, governments, APIs, reports) to extract as much useful data as possible — registrations by brand and model, EV vs. combustion market share, segments, and more — and store it in an automated, structured way.
 
-Otros sistemas y aplicaciones consumirán esta plataforma como **fuente de verdad** (inicialmente por API y luego reaccionando a eventos cada vez que una fuente publique datos nuevos) para construir sus propias bases de datos y vistas.
+Other systems and applications will consume this platform as a **source of truth** (initially through an API and then by reacting to events whenever a source publishes new data) to build their own databases and views.
 
 ---
 
-## Conceptos clave
+## Key Concepts
 
-### Fuente (`source`)
-Una **fuente** es un origen concreto de datos en internet con su propio calendario o mecanismo de publicación (por ejemplo: un PDF mensual, una API estadística, un archivo Excel dentro de un `.zip`, o tablas HTML en una nota de prensa).
+### Source (`source`)
+A **source** is a specific public data origin on the internet with its own publication schedule or mechanism (for example: a monthly PDF, a statistical API, an Excel file inside a `.zip`, or HTML tables in a press release).
 
 ### Extractor
-Un **extractor** es el módulo de código asociado **1 a 1 con una fuente**. Su responsabilidad es:
-1. Determinar el período que corresponde consultar (`DateId`: mensual `YYYY-MM`, diario `YYYY-MM-DD` o trimestral `YYYY-Q1`).
-2. Descargar el archivo crudo desde la fuente y guardarlo en Storage (si aún no existe).
-3. Transformar el archivo crudo en conjuntos de datos estructurados.
-4. Delegar el guardado y la reindexación a `BaseExtractor` (un extractor no escribe SQL ni gestiona storage directamente).
+An **extractor** is the code module mapped **1-to-1 to a source**. Its responsibilities are:
+1. Determine the target period to query (`DateId`: monthly `YYYY-MM`, daily `YYYY-MM-DD`, or quarterly `YYYY-Q1`).
+2. Download the raw file from the source and store it in Storage (if it does not already exist).
+3. Transform the raw file into structured datasets.
+4. Delegate persistence and reindexing to `BaseExtractor` (an extractor does not write SQL or manage storage directly).
 
-### Regla para separar o agrupar extractores
-- **Separar en distintos extractores** cuando la obtención implique archivos, formatos o lógicas independientes —aunque pertenezcan al mismo sitio y se publiquen el mismo día—.
-  - *Ejemplo:* en Reino Unido, `smmt` descarga un `.zip` y extrae un Excel (`.xls`) de marcas, mientras que `smmt_model` scrapea tablas HTML de la nota de prensa y guarda un `.json` de modelos. Mantenerlos separados simplifica el código, conserva cada archivo crudo fiel al original y aísla fallos si una de las dos partes cambia.
-- **Mantener en un solo extractor** cuando toda la información viene dentro del **mismo archivo ya descargado** (por ejemplo, un único PDF o Excel que contiene tablas por marca, por modelo y por tipo de combustible).
+### Rule for Splitting vs. Grouping Extractors
+- **Split into separate extractors** when fetching involves independent files, formats, or extraction logic — even if they belong to the same website and are published on the same date.
+  - *Example:* in the UK, `smmt` downloads a `.zip` and extracts a brand Excel file (`.xls`), while `smmt_model` scrapes HTML tables from the press release into a `.json` file for models. Keeping them separate keeps the code simple, preserves each raw file in its original format, and isolates failures if one part changes.
+- **Keep in a single extractor** when all the information comes from the **same already-downloaded file** (for example, a single PDF or Excel workbook containing tables by brand, by model, and by fuel type).
 
 ---
 
-## Flujo de datos y almacenamiento
+## Data Flow and Storage
 
-### 1. Archivos crudos — Google Cloud Storage
-Cada archivo descargado se almacena sin modificar en Google Cloud Storage (o en el emulador local `fake-gcs-server` en desarrollo) con una ruta fija, explícita y validada:
+### 1. Raw Files — Google Cloud Storage
+Every downloaded file is stored unmodified in Google Cloud Storage (or the local `fake-gcs-server` emulator in development) under a fixed, explicit, validated path:
 
 ```text
-{region}/{topic}/{source}/{periodo}.{ext}
+{region}/{topic}/{source}/{period}.{ext}
 ```
 
-Ejemplos:
+Examples:
 - `germany/car_registrations/kba/2026-10.xlsx`
 - `europe/car_registrations/acea/2026-10.pdf`
 - `uk/car_registrations/smmt/2026-11.xls`
 - `uk/car_registrations/smmt_model/2026-11.json`
 
-Esto permite auditar exactamente qué publicó cada fuente y **reindexar** los datos en cualquier momento sin volver a descargar desde internet.
+This makes it easy to audit exactly what each source published and to **reindex** data at any time without re-downloading from the internet.
 
-### 2. Datos estructurados — PostgreSQL *(siguiente etapa)*
-Los resultados de `transform()` se almacenan en PostgreSQL siguiendo estas reglas:
-- **Tablas propias por fuente:** cada fuente mantiene sus propias tablas en lugar de forzar una tabla global única, permitiendo que cada país/fuente sume nuevas métricas a futuro sin afectar al resto.
-- **1 fuente → 1 o más tablas según la entidad:**
-  - Métricas distintas sobre la **misma entidad** (ej. por marca: total, EV, híbrido, market share) van como columnas en la **misma tabla**.
-  - Entidades de **distinto nivel** dentro del mismo documento (ej. ventas por marca vs. ventas por modelo vs. ventas por tipo de motor) van en **tablas separadas** asociadas a esa fuente.
-- **Persistencia genérica en `BaseExtractor`:** los extractores solo devuelven sus datos transformados; `BaseExtractor` resuelve el guardado transaccional por período (`save`) y la reconstrucción completa desde los crudos en GCS (`reindex`).
+### 2. Structured Data — PostgreSQL *(next stage)*
+The outputs of `transform()` are stored in PostgreSQL following these rules:
+- **Dedicated tables per source:** each source owns its own tables instead of forcing a single global table, allowing every country/source to add new metrics in the future without affecting others.
+- **1 source → 1 or more tables by entity:**
+  - Multiple metrics for the **same entity** (e.g., per brand: total, EV, hybrid, market share) belong as columns in the **same table**.
+  - Entities at **different granularities** within the same document (e.g., registrations by brand vs. by model vs. by fuel type) belong in **separate tables** associated with that source.
+- **Generic persistence in `BaseExtractor`:** extractors only return their transformed datasets; `BaseExtractor` handles transactional per-period writes (`save`) and full rebuilds from raw files in GCS (`reindex`).
 
-### 3. Consumo externo — API y Eventos *(etapa futura)*
-- Al guardarse nuevos datos de una fuente, el sistema emitirá **eventos**.
-- Sistemas externos podrán consultar el historial inicial mediante una **API** y mantenerse actualizados de forma incremental escuchando esos eventos.
+### 3. External Consumption — API and Events *(future stage)*
+- Whenever new data is saved for a source, the system will emit **events**.
+- External systems will be able to fetch initial history through an **API** and stay incrementally updated by listening to those events.
 
 ---
 
-## Referencias
-- Estado operativo de los extractores: `docs/estado-extractores.md`
+## References
+- Operational status of extractors: `docs/estado-extractores.md`
