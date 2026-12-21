@@ -217,14 +217,30 @@ async function main() {
   const pgUp = skipPg ? true : await isPostgresUp();
   const pgwebUp = skipPg ? true : await isPgwebUp();
 
-  const toStart = [];
-  if (!gcsUp) toStart.push('gcs-emulator');
-  if (!gcsUiUp) toStart.push('gcs-ui');
-  if (!pgUp) toStart.push('postgres');
-  if (!pgwebUp) toStart.push('pgweb');
+  const coreToStart = [];
+  if (!gcsUp) coreToStart.push('gcs-emulator');
+  if (!pgUp) coreToStart.push('postgres');
 
-  if (toStart.length > 0) {
-    startComposeServices(toStart, getComposeEnv(parsedDbUrl));
+  const uiToStart = [];
+  if (!gcsUiUp) uiToStart.push('gcs-ui');
+  if (!pgwebUp) uiToStart.push('pgweb');
+
+  const composeEnv = getComposeEnv(parsedDbUrl);
+
+  if (coreToStart.length > 0) {
+    startComposeServices(coreToStart, composeEnv);
+  }
+
+  if (uiToStart.length > 0 && hasDockerDaemon()) {
+    try {
+      startComposeServices(uiToStart, composeEnv);
+    } catch (err) {
+      console.warn(
+        `[local-deps] No se pudieron iniciar las UIs opcionales (${uiToStart.join(
+          ', '
+        )}): ${err.message || err}`
+      );
+    }
   }
 
   if (!skipGcs) {
