@@ -158,7 +158,36 @@ async function ensureBucket(bucketName) {
   console.log(`[local-deps] Bucket GCS "${bucketName}" creado.`);
 }
 
-async function isPostgresUp() {
+async function ensureDatabase(parsedDbUrl) {
+  const dbName = decodeURIComponent(parsedDbUrl.pathname.replace(/^\/+/, ''));
+  if (!dbName || !/^[a-z0-9_]+$/i.test(dbName)) {
+    return false;
+  }
+  const adminUrl = new URL(parsedDbUrl.toString());
+  adminUrl.pathname = '/postgres';
+  const admin = new Client({
+    connectionString: adminUrl.toString(),
+    connectionTimeoutMillis: 2000,
+  });
+  try {
+    await admin.connect();
+    const res = await admin.query(
+      'SELECT 1 FROM pg_database WHERE datname = $1',
+      [dbName]
+    );
+    if (res.rowCount === 0) {
+      await admin.query(`CREATE DATABASE "${dbName}"`);
+      console.log(`[local-deps] Base de datos PostgreSQL "${dbName}" creada.`);
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await admin.end().catch(() => {});
+  }
+}
+
+async function isPostgresUp(parsedDbUrl) {
   const client = new Client({
     connectionString: DATABASE_URL,
     connectionTimeoutMillis: 2000,
@@ -167,7 +196,10 @@ async function isPostgresUp() {
     await client.connect();
     await client.query('SELECT 1');
     return true;
-  } catch {
+  } catch (err) {
+    if (err && err.code === '3D000' && parsedDbUrl) {
+      return ensureDatabase(parsedDbUrl);
+    }
     return false;
   } finally {
     await client.end().catch(() => {});
@@ -214,7 +246,7 @@ async function main() {
 
   const gcsUp = skipGcs ? true : await isGcsUp();
   const gcsUiUp = skipGcs ? true : await isGcsUiUp();
-  const pgUp = skipPg ? true : await isPostgresUp();
+  const pgUp = skipPg ? true : await isPostgresUp(parsedDbUrl);
   const pgwebUp = skipPg ? true : await isPgwebUp();
 
   const coreToStart = [];
@@ -261,7 +293,7 @@ async function main() {
 
   if (!skipPg) {
     if (!pgUp) {
-      const ready = await waitFor(isPostgresUp, 30000);
+      const ready = await waitFor(() => isPostgresUp(parsedDbUrl), 30000);
       if (!ready) {
         const dbTarget = `${parsedDbUrl.hostname}:${
           parsedDbUrl.port || '5432'
