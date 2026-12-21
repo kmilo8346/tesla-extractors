@@ -1,3 +1,77 @@
 # Tesla Extractors
 
-The code to extract valuable Tesla data from the internet, such as vehicle registration information made publicly available by some governments. There’s plenty of other useful public data too — this is where you can build the software that downloads and stores it.
+Global automotive data extraction platform that downloads public vehicle registration files into Google Cloud Storage and persists structured datasets into PostgreSQL. See [PRODUCT.md](./PRODUCT.md) for the product vision and architecture rules.
+
+## Local Development
+
+### Prerequisites
+
+- Node.js 20+
+- Docker & Docker Compose
+
+### 1. Start local dependencies
+
+Running the extractor in development mode automatically starts the local GCS emulator (`fake-gcs-server`), PostgreSQL (`postgres:16-alpine`), and applies pending SQL migrations:
+
+```bash
+npm install
+npx nx serve extractor
+```
+
+You can also start all local services (including `pgweb`) directly with Docker Compose and run migrations manually:
+
+```bash
+docker compose up -d
+npm run db:migrate
+```
+
+### 2. Run a single extractor (debug mode)
+
+```bash
+DEBUG_EXTRACTOR=smmt_model npx nx serve extractor
+```
+
+### 3. Backfill historical data
+
+To upload raw files from a local `tesla-data` checkout into GCS and rebuild PostgreSQL tables via `reindex()`:
+
+```bash
+# Local environment (default, refuses production variables)
+npm run backfill -- --env=local --all
+npm run backfill -- --env=local --source=smmt_model
+
+# Production environment (loads .env.production and requires GCS_BUCKET + DATABASE_URL)
+npm run backfill -- --env=production --all
+```
+
+Optional flags: `--overwrite`, `--upload-only`, `--data-path=../tesla-data`.
+
+## Viewing Local Data
+
+### PostgreSQL (`pgweb` & `psql`)
+
+- **Web UI (`pgweb`):** included in `docker-compose.yml` and pre-connected to `tesla_extractors_dev`:
+  ```bash
+  docker compose up -d pgweb
+  ```
+  Open `http://127.0.0.1:8081` in your browser.
+- **Connection URL (DBeaver, TablePlus, DataGrip, etc.):**
+  ```text
+  postgresql://postgres:postgres@127.0.0.1:5432/tesla_extractors_dev
+  ```
+- **CLI (`psql` via Docker):**
+  ```bash
+  docker exec -it tesla-extractors-postgres psql -U postgres -d tesla_extractors_dev
+  ```
+
+### Local GCS Storage (`gcs:ui` & HTTP API)
+
+- **Web UI (`npm run gcs:ui`):** lightweight local browser for the GCS emulator (`tesla-data-dev`) with inline preview and download for PDF, JSON, CSV, and binary files:
+  ```bash
+  npm run gcs:ui
+  ```
+  Open `http://127.0.0.1:8082` in your browser (override port with `GCS_UI_PORT`).
+- **HTTP API:**
+  ```bash
+  curl "http://127.0.0.1:4443/storage/v1/b/tesla-data-dev/o"
+  ```

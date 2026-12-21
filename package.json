@@ -5,7 +5,8 @@
   "scripts": {
     "db:migrate": "node-pg-migrate up",
     "db:migrate:down": "node-pg-migrate down",
-    "backfill": "ts-node --transpile-only -O '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' apps/extractor/src/backfill.ts"
+    "backfill": "ts-node --transpile-only -O '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' apps/extractor/src/backfill.ts",
+    "gcs:ui": "node tools/gcs-ui.js"
   },
   "private": true,
   "dependencies": {
