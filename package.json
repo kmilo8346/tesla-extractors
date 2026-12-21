@@ -2,10 +2,7 @@
   "name": "@tesla-extractors/source",
   "version": "0.0.0",
   "license": "MIT",
-  "scripts": {
-    "db:migrate": "node-pg-migrate up",
-    "db:migrate:down": "node-pg-migrate down"
-  },
+  "scripts": {},
   "private": true,
   "dependencies": {
     "@aws-sdk/client-textract": "^3.645.0",

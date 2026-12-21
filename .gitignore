@@ -42,6 +42,8 @@ Thumbs.db
 .nx/workspace-data
 
 .env
+.env.production
+.env.*.local
 .local-gcs
 .local-pg
 eng.traineddata
