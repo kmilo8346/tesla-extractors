@@ -13,12 +13,12 @@ const PGWEB_PORT = process.env.PGWEB_PORT || '8081';
 const EMULATOR_HOST = (
   process.env.STORAGE_EMULATOR_HOST || `http://127.0.0.1:${GCS_PORT}`
 ).replace(/\/+$/, '');
-const BUCKET_NAME = process.env.GCS_BUCKET || 'tesla-data-dev';
+const BUCKET_NAME = process.env.GCS_BUCKET || 'openextract-raw-dev';
 
 const PG_PORT = process.env.POSTGRES_PORT || '5432';
 const PG_USER = process.env.POSTGRES_USER || 'postgres';
 const PG_PASSWORD = process.env.POSTGRES_PASSWORD || 'postgres';
-const PG_DB = process.env.POSTGRES_DB || 'tesla_extractors_dev';
+const PG_DB = process.env.POSTGRES_DB || 'openextract_dev';
 const DATABASE_URL =
   process.env.DATABASE_URL ||
   `postgresql://${encodeURIComponent(PG_USER)}:${encodeURIComponent(

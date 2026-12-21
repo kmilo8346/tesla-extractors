@@ -1,10 +1,10 @@
-# Product — Automotive Data Extractors Platform
+# Product — OpenExtract
 
 ## Vision
 
-This project is a **global automotive data source platform** (the `tesla-extractors` name is legacy; the scope is not limited to Tesla).
+**OpenExtract** is an open, domain-agnostic **public data extraction platform**.
 
-Its goal is to connect to official public sources (automotive associations, governments, APIs, reports) to extract as much useful data as possible — registrations by brand and model, EV vs. combustion market share, segments, and more — and store it in an automated, structured way.
+Its goal is to connect to official public sources (governments, industry associations, statistical APIs, earnings calls, public reports) to extract as much useful data as possible across topics (`car_registrations`, `earnings_calls`, and future domains) and store it in an automated, structured way.
 
 Other systems and applications will consume this platform as a **source of truth** (initially through an API and then by reacting to events whenever a source publishes new data) to build their own databases and views.
 
@@ -46,7 +46,7 @@ Examples:
 
 This makes it easy to audit exactly what each source published and to **reindex** data at any time without re-downloading from the internet.
 
-### 2. Structured Data — PostgreSQL *(next stage)*
+### 2. Structured Data — PostgreSQL
 The outputs of `transform()` are stored in PostgreSQL following these rules:
 - **Dedicated tables per source:** each source owns its own tables instead of forcing a single global table, allowing every country/source to add new metrics in the future without affecting others.
 - **1 source → 1 or more tables by entity:**

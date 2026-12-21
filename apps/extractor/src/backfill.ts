@@ -163,11 +163,11 @@ function configureEnvironment(env: TargetEnv): void {
       }
     }
 
-    const bucket = process.env.GCS_BUCKET || 'tesla-data-dev';
+    const bucket = process.env.GCS_BUCKET || 'openextract-raw-dev';
     const emulator = process.env.STORAGE_EMULATOR_HOST || 'http://127.0.0.1:4443';
     console.log(
       chalk.cyan(
-        `[backfill] Target: LOCAL | GCS emulator: ${emulator} (${bucket}) | Postgres: 127.0.0.1:${process.env.POSTGRES_PORT || '5432'}/${process.env.POSTGRES_DB || 'tesla_extractors_dev'}`
+        `[backfill] Target: LOCAL | GCS emulator: ${emulator} (${bucket}) | Postgres: 127.0.0.1:${process.env.POSTGRES_PORT || '5432'}/${process.env.POSTGRES_DB || 'openextract_dev'}`
       )
     );
   }

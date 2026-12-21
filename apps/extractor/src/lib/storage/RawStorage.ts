@@ -68,7 +68,7 @@ export function getRawStorage(): RawStorage {
   const apiEndpoint = (
     process.env.STORAGE_EMULATOR_HOST || `http://127.0.0.1:${port}`
   ).replace(/\/+$/, '');
-  const bucketName = process.env.GCS_BUCKET || 'tesla-data-dev';
+  const bucketName = process.env.GCS_BUCKET || 'openextract-raw-dev';
 
   const storage = new Storage({
     projectId: process.env.GCS_PROJECT_ID || 'local-dev',

@@ -181,7 +181,7 @@ export function getExtractorDb(): ExtractorDb {
     const port = process.env.POSTGRES_PORT || '5432';
     const user = process.env.POSTGRES_USER || 'postgres';
     const password = process.env.POSTGRES_PASSWORD || 'postgres';
-    const db = process.env.POSTGRES_DB || 'tesla_extractors_dev';
+    const db = process.env.POSTGRES_DB || 'openextract_dev';
     connectionString = `postgresql://${encodeURIComponent(
       user
     )}:${encodeURIComponent(password)}@127.0.0.1:${port}/${encodeURIComponent(
