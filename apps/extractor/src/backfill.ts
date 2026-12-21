@@ -14,7 +14,7 @@ interface CliOptions {
   dataPath: string;
 }
 
-function loadEnvFile(filePath: string): boolean {
+function loadEnvFile(filePath: string, override = false): boolean {
   if (!fs.existsSync(filePath)) {
     return false;
   }
@@ -36,7 +36,7 @@ function loadEnvFile(filePath: string): boolean {
     ) {
       value = value.slice(1, -1);
     }
-    if (process.env[key] === undefined) {
+    if (override || process.env[key] === undefined) {
       process.env[key] = value;
     }
   }
@@ -102,7 +102,7 @@ function configureEnvironment(env: TargetEnv): void {
 
   if (env === 'production') {
     const prodEnvPath = path.join(repoRoot, '.env.production');
-    const loaded = loadEnvFile(prodEnvPath);
+    const loaded = loadEnvFile(prodEnvPath, true);
     process.env.NODE_ENV = 'production';
     delete process.env.STORAGE_EMULATOR_HOST;
 
@@ -118,6 +118,11 @@ function configureEnvironment(env: TargetEnv): void {
     }
 
     const dbUrl = new URL(process.env.DATABASE_URL);
+    if (isLocalHost(dbUrl.hostname)) {
+      throw new Error(
+        `Refusing to run --env=production against local Postgres host "${dbUrl.hostname}".`
+      );
+    }
     console.log(
       chalk.yellow(
         `[backfill] Target: PRODUCTION${loaded ? ' (.env.production)' : ''} | GCS bucket: ${process.env.GCS_BUCKET} | Postgres: ${dbUrl.hostname}:${dbUrl.port || '5432'}${dbUrl.pathname}`
