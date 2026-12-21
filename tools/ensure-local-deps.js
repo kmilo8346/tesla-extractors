@@ -243,7 +243,7 @@ async function main() {
     }
 
     console.log('[local-deps] Aplicando migraciones de PostgreSQL...');
-    execSync('npx node-pg-migrate up', {
+    execSync('npx node-pg-migrate up -m apps/extractor/migrations', {
       cwd: REPO_ROOT,
       env: { ...process.env, DATABASE_URL },
       stdio: 'inherit',

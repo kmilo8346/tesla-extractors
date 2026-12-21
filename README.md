@@ -22,7 +22,7 @@ You can also start all local services (including `pgweb`) directly with Docker C
 
 ```bash
 docker compose up -d
-npm run db:migrate
+npx nx db-migrate extractor
 ```
 
 ### 2. Run a single extractor (debug mode)
@@ -36,12 +36,12 @@ DEBUG_EXTRACTOR=smmt_model npx nx serve extractor
 To upload raw files from a local `tesla-data` checkout into GCS and rebuild PostgreSQL tables via `reindex()`:
 
 ```bash
-# Local environment (default, refuses production variables)
-npm run backfill -- --env=local --all
-npm run backfill -- --env=local --source=smmt_model
+# Local environment (default configuration, refuses production variables)
+npx nx backfill extractor -- --all
+npx nx backfill extractor -- --source=smmt_model
 
 # Production environment (loads .env.production and requires GCS_BUCKET + DATABASE_URL)
-npm run backfill -- --env=production --all
+npx nx run extractor:backfill:production -- --all
 ```
 
 Optional flags: `--overwrite`, `--upload-only`, `--data-path=../tesla-data`.

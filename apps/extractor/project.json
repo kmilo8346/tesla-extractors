@@ -43,6 +43,30 @@
         "command": "node tools/ensure-local-deps.js"
       }
     },
+    "db-migrate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx node-pg-migrate up -m apps/extractor/migrations"
+      }
+    },
+    "db-migrate-down": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx node-pg-migrate down -m apps/extractor/migrations"
+      }
+    },
+    "backfill": {
+      "executor": "nx:run-commands",
+      "defaultConfiguration": "local",
+      "configurations": {
+        "local": {
+          "command": "ts-node --transpile-only -O '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' apps/extractor/src/backfill.ts --env=local"
+        },
+        "production": {
+          "command": "ts-node --transpile-only -O '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' apps/extractor/src/backfill.ts --env=production"
+        }
+      }
+    },
     "serve-node": {
       "executor": "@nx/js:node",
       "defaultConfiguration": "development",
