@@ -241,6 +241,13 @@ async function main() {
     } else {
       console.log(`[local-deps] PostgreSQL ya disponible.`);
     }
+
+    console.log('[local-deps] Aplicando migraciones de PostgreSQL...');
+    execSync('npx node-pg-migrate up', {
+      cwd: REPO_ROOT,
+      env: { ...process.env, DATABASE_URL },
+      stdio: 'inherit',
+    });
   }
 
   console.log(

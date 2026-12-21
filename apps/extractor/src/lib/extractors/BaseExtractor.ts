@@ -1,15 +1,9 @@
-import { appendFileSync, existsSync, mkdirSync } from 'fs';
-import { mkdtemp, rm, unlink, writeFile } from 'fs/promises';
-import { Parser } from 'json2csv';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import chalk from 'chalk';
+import { ExtractorDb, getExtractorDb } from '../db/PostgresClient';
 import { getRawStorage, RawStorage } from '../storage/RawStorage';
-
-const SOURCES_PATH = path.join(
-  process.cwd(),
-  process.env.TESLA_DATA_LOCAL_PATH
-);
 
 const SLUG_REGEX = /^[a-z0-9_]+$/;
 
@@ -55,6 +49,10 @@ export class DateId {
     return this.year.toString();
   }
 
+  toPeriodFilter(): Record<string, number> {
+    return { year: this.year };
+  }
+
   equals(dateId: DateId): boolean {
     return this.valueOf() === dateId.valueOf();
   }
@@ -78,8 +76,8 @@ export class DateId {
 
 export abstract class BaseExtractor<C extends Config = Config> {
   public config: C;
-  public dataPath: string;
   protected storage: RawStorage;
+  protected db: ExtractorDb;
 
   constructor(config: C) {
     if (!SLUG_REGEX.test(config.region)) {
@@ -94,11 +92,8 @@ export abstract class BaseExtractor<C extends Config = Config> {
     }
 
     this.config = config;
-    this.dataPath = path.join(SOURCES_PATH, path.join(...config.folders));
     this.storage = getRawStorage();
-
-    // Crear directorio de salida CSV
-    mkdirSync(this.dataPath, { recursive: true });
+    this.db = getExtractorDb();
   }
 
   protected getStoragePrefix(): string {
@@ -108,6 +103,10 @@ export abstract class BaseExtractor<C extends Config = Config> {
 
   protected getRawKey(fileName: string): string {
     return `${this.getStoragePrefix()}/${fileName}`;
+  }
+
+  protected getTableName(outputName: string): string {
+    return `${this.config.source}__${outputName}`;
   }
 
   protected async withTempFile<T>(
@@ -138,8 +137,8 @@ export abstract class BaseExtractor<C extends Config = Config> {
   abstract resolveIdFromText(text: string): Promise<DateId>;
 
   /**
-   * Extrae la informacion de la fuente
-   * la transforma y la guarda en los archivos csv
+   * Extrae la informacion de la fuente,
+   * la transforma y la guarda en PostgreSQL
    */
   async extract(): Promise<void> {
     const { region, topic, source, fileext } = this.config;
@@ -202,7 +201,7 @@ export abstract class BaseExtractor<C extends Config = Config> {
           })
       );
 
-      // Lo mando a salvar
+      // Lo mando a salvar en PostgreSQL
       await this.save(dateId, fileOutputs);
     } catch (error) {
       // Si falla la transformación o el guardado
@@ -222,39 +221,37 @@ export abstract class BaseExtractor<C extends Config = Config> {
   }
 
   /**
-   * Salvo los datos en los archivos csv
+   * Salvo los datos del período en PostgreSQL (idempotente por período)
+   * @param dateId
    * @param fileOutputs
    */
   async save(dateId: DateId, fileOutputs: FileOuput[]): Promise<void> {
-    // Guardo los archivos
+    const schema = this.config.region;
+    const periodFilter = dateId.toPeriodFilter();
+
     for (const fileOutput of fileOutputs) {
-      const filePath = path.join(this.dataPath, `${fileOutput.name}.csv`);
-
-      const json2csvParser = new Parser({
-        fields: fileOutput.fields,
-      });
-      const csv = json2csvParser.parse(fileOutput.data);
-      const fileExists = existsSync(filePath);
-
-      // Si el archivo existe, omito la cabecera
-      let csvData = csv;
-      if (fileExists) {
-        csvData = `\n${csv.split('\n').slice(1).join('\n')}`;
-      }
-
-      appendFileSync(filePath, csvData);
+      const table = this.getTableName(fileOutput.name);
+      await this.db.replacePeriod(
+        schema,
+        table,
+        periodFilter,
+        fileOutput.data,
+        fileOutput.fields
+      );
 
       console.log(
-        `> ${chalk.green(`Saved [${dateId.toString()}] ${fileOutput.name}`)}`
+        `> ${chalk.green(
+          `Saved [${dateId.toString()}] ${schema}.${table} (${fileOutput.data.length} rows)`
+        )}`
       );
     }
   }
 
   /**
-   * Reindexa los datos en base a los archivos crudos en storage
+   * Reindexa los datos en PostgreSQL en base a los archivos crudos en storage
    */
-  async reindex(): Promise<void> {
-    const { fileext } = this.config;
+  async reindex(): Promise<Set<string>> {
+    const { region, fileext } = this.config;
     const prefix = `${this.getStoragePrefix()}/`;
 
     // Cargo las claves de storage
@@ -293,7 +290,7 @@ export abstract class BaseExtractor<C extends Config = Config> {
     });
 
     // Transformo cada archivo y lo guardo
-    const deletedMap: { [key: string]: boolean } = {};
+    const truncatedTables = new Set<string>();
     for (const download of downloadData) {
       const { dateId, fileName, data } = download;
 
@@ -304,22 +301,19 @@ export abstract class BaseExtractor<C extends Config = Config> {
         })
       );
 
-      // Como estoy reindexando, debo sobre escribir los archivos
-      // por eso elimino los archivos antes de guardar los nuevos
-      // pero esto lo hago una sola vez por cada archivo
+      // Como estoy reindexando, limpio cada tabla una sola vez antes de re-insertar
       for (const output of outputs) {
-        if (!deletedMap[output.name]) {
-          // Lo dejo en un try catch por si no existe el archivo
-          try {
-            await unlink(path.join(this.dataPath, `${output.name}.csv`));
-          } catch (error) {}
-          deletedMap[output.name] = true;
+        if (!truncatedTables.has(output.name)) {
+          await this.db.truncateTable(region, this.getTableName(output.name));
+          truncatedTables.add(output.name);
         }
       }
 
-      // Guardo los archivos
+      // Guardo los registros en PostgreSQL
       await this.save(dateId, outputs);
     }
+
+    return truncatedTables;
   }
 
   /**
@@ -333,8 +327,8 @@ export abstract class BaseExtractor<C extends Config = Config> {
   /**
    * Transforma los datos descargados
    * y retorna un arreglo de FileOuput
-   * cada FileOuput tiene el nombre del archivo
-   * y los objetos a agregar al archivo
+   * cada FileOuput tiene el nombre del dataset
+   * y los objetos a guardar en la tabla
    * @param dateId
    * @param fileData
    */
