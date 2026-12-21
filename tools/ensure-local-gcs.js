@@ -7,7 +7,7 @@ const path = require('path');
 const REPO_ROOT = path.resolve(__dirname, '..');
 const PORT = process.env.GCS_EMULATOR_PORT || '4443';
 const EMULATOR_HOST = (
-  process.env.STORAGE_EMULATOR_HOST || `http://localhost:${PORT}`
+  process.env.STORAGE_EMULATOR_HOST || `http://127.0.0.1:${PORT}`
 ).replace(/\/+$/, '');
 const BUCKET_NAME = process.env.GCS_BUCKET || 'tesla-data-dev';
 

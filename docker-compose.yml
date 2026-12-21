@@ -16,5 +16,5 @@ services:
       - -filesystem-root
       - /storage
       - -external-url
-      - http://localhost:${GCS_EMULATOR_PORT:-4443}
+      - http://127.0.0.1:${GCS_EMULATOR_PORT:-4443}
     restart: unless-stopped
